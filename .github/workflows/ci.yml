@@ -47,7 +47,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm db:migrate
+      - run: pnpm db:seed
       - run: pnpm test
+      - run: pnpm --filter @scope/dashboard exec playwright install --with-deps chromium
+      - run: pnpm --filter @scope/dashboard test:e2e
+      - name: Exercise local Docker execution and retries
+        run: pnpm --filter @scope/worker test:docker
       - name: Check API readiness
         run: |
           node apps/api/dist/index.js &

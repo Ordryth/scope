@@ -1,0 +1,55 @@
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="scope"
+
+--scope
+Content-Type: text/x-shellscript; charset="us-ascii"
+
+#!/bin/bash
+set -eu
+# Reap sibling workloads if ECS force-killed the launcher before its finally block.
+cat >/usr/local/sbin/scope-reap <<'SCRIPT'
+#!/bin/bash
+for child in $(docker ps -aq --filter label=scope.batch.parent); do
+  parent=$(docker inspect -f '{{ index .Config.Labels "scope.batch.parent" }}' "$child") || continue
+  [[ "$parent" =~ ^[0-9a-f]{12,64}$ ]] || continue
+  [[ "$(docker inspect -f '{{.State.Running}}' "$parent" 2>/dev/null)" == true ]] || docker rm -fv "$child"
+done
+SCRIPT
+chmod 755 /usr/local/sbin/scope-reap
+cat >/etc/systemd/system/scope-reap.service <<'UNIT'
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/scope-reap
+UNIT
+cat >/etc/systemd/system/scope-reap.timer <<'UNIT'
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30s
+[Install]
+WantedBy=timers.target
+UNIT
+# Relay just the interruption notice into the launcher. IMDSv2 stays host-only.
+mkdir -p /run/scope-notices
+cat >/usr/local/sbin/scope-spot-notice <<'SCRIPT'
+#!/bin/bash
+while true; do
+  token=$(curl --noproxy '*' -fsS -m 1 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token) || { sleep 2; continue; }
+  if curl --noproxy '*' -fs -m 1 -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/spot/instance-action >/dev/null; then
+    touch /run/scope-notices/interrupted
+    exit 0
+  fi
+  sleep 3
+done
+SCRIPT
+chmod 755 /usr/local/sbin/scope-spot-notice
+cat >/etc/systemd/system/scope-spot-notice.service <<'UNIT'
+[Service]
+ExecStart=/usr/local/sbin/scope-spot-notice
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now scope-spot-notice.service
+systemctl enable --now scope-reap.timer
+--scope--

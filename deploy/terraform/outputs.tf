@@ -1,0 +1,15 @@
+output "outputs_bucket" { value = module.storage.outputs_name }
+output "model_bucket" { value = module.storage.model_name }
+output "ecr_repository_url" { value = module.ecr.url }
+output "batch_job_queue_arn" { value = module.batch.queue_arn }
+output "batch_job_definition_arn" { value = module.batch.job_definition_arn }
+output "vpc_id" { value = module.networking.vpc_id }
+output "private_subnet_ids" { value = module.networking.private_subnet_ids }
+output "public_subnet_ids" { value = module.networking.public_subnet_ids }
+output "api_security_group_id" { value = module.networking.api_sg }
+output "api_task_role_arn" { value = module.iam.api_role_arn }
+output "database_secret_arn" { value = local.database_secret_arn }
+output "database_endpoint" { value = try(aws_db_instance.scope[0].endpoint, null) }
+output "api_secret_arn" { value = aws_secretsmanager_secret.api.arn }
+output "alert_topic_arn" { value = aws_sns_topic.alerts.arn }
+output "worker_log_group" { value = aws_cloudwatch_log_group.worker.name }

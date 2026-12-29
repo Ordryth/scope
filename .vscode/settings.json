@@ -1,0 +1,13 @@
+{
+  "files.exclude": {
+    "**/node_modules": true,
+    "**/.pnpm-store": true,
+    "**/.turbo": true,
+    "**/.terraform": true,
+    "**/.next": true,
+    "**/.next-dev": true,
+    "**/.next-session": true,
+    "**/dist": true,
+    "**/*.tsbuildinfo": true
+  }
+}

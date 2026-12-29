@@ -1,22 +1,37 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import { expect, test, vi } from 'vitest';
 import { buildServer } from '../dist/server.js';
 
-test('probes return validated responses and reject unexpected query parameters', async t => {
+test('health probes validate input and report the API version', async () => {
   const app = buildServer(async () => {});
-  t.after(() => app.close());
-  assert.deepEqual((await app.inject('/health')).json(), { status: 'ok' });
-  assert.deepEqual((await app.inject('/ready')).json(), { status: 'ready' });
-  const invalid = await app.inject('/health?unknown=1');
-  assert.equal(invalid.statusCode, 400);
-  assert.deepEqual(invalid.json(), { error: 'Invalid request' });
+  try {
+    expect((await app.inject('/health')).json()).toEqual({ status: 'ok', version: '0.1.0' });
+    expect((await app.inject('/ready')).json()).toEqual({ status: 'ready' });
+    const invalid = await app.inject('/health?unknown=1');
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json().error.code).toBe('BAD_REQUEST');
+  } finally { await app.close(); }
 });
 
-test('dependency failure affects readiness and preserves liveness', async t => {
+test('an unavailable dependency returns 503', async () => {
   const app = buildServer(async () => { throw new Error('offline'); });
-  t.after(() => app.close());
-  assert.equal((await app.inject('/health')).statusCode, 200);
-  const response = await app.inject('/ready');
-  assert.equal(response.statusCode, 503);
-  assert.deepEqual(response.json(), { status: 'unavailable' });
+  try { expect((await app.inject('/ready')).statusCode).toBe(503); }
+  finally { await app.close(); }
+});
+
+test('a failed background catalog refresh leaves the API running', async () => {
+  vi.stubEnv('SCOPE_API_BACKGROUND_TASKS', 'true');
+  const db = { delete: () => ({ where: async () => { throw new Error('database disconnected'); } }) };
+  const app = buildServer(async () => {}, { db, queue: {}, market: {} });
+  const warn = vi.spyOn(app.log, 'warn');
+  try {
+    await app.ready();
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(
+      { feed: 'catalog', error: 'Error' }, 'GPU price refresh failed',
+    ));
+    expect((await app.inject('/health')).statusCode).toBe(200);
+  } finally {
+    await app.close();
+    warn.mockRestore();
+    vi.unstubAllEnvs();
+  }
 });

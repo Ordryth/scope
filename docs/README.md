@@ -1,0 +1,12 @@
+# SCOPE documentation
+
+| Goal | Guide |
+| --- | --- |
+| Find the dashboard workflow for a backend feature | [Backend features in the dashboard](dashboard-coverage.md) |
+| Start the dashboard, seed a key, and run your first local job | [Local development](local-development.md) |
+| Look up API scopes, retries, output handling, or billing | [Local runtime](local-runtime.md) |
+| Deploy and run a workload from the terminal | [CLI reference](../apps/cli/README.md) |
+| Connect a Google Cloud, Azure, CoreWeave, or Lambda runner | [Provider runner](../deploy/provider-runner/RUNNER.md) |
+| Configure GPU pricing, routing, or checkpointing | [Marketplace](../deploy/marketplace/README.md) and [spot execution](../deploy/marketplace/spot.md) |
+| Provision an AWS Batch environment | [AWS infrastructure](../deploy/terraform/README.md) |
+| Host the dashboard and API | [Hosted workspaces](../deploy/hosted/README.md) |

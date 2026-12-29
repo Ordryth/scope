@@ -1,0 +1,51 @@
+﻿# AWS hosted workspaces
+
+The hosted console uses a regional API Gateway HTTPS endpoint, Cognito email sign-up, a private load balancer, and an ECS Fargate task running the API, dashboard, and webhook dispatcher. PostgreSQL and Redis live in private subnets. The hosted stack has its own Terraform state and database. Existing operator-managed installations can continue using API keys.
+
+## Deploy the control plane
+
+1. Use two private subnets with outbound internet access, and an SNS topic with a confirmed operator subscription. The networking and alert outputs from the runner Terraform can be reused.
+2. From the SCOPE root, build the backend with `docker build -f deploy/dashboard-api/Dockerfile -t "$API_IMAGE" .` and the dashboard with `docker build -f apps/frontend/Dockerfile --build-arg NEXT_PUBLIC_AUTH_MODE=session -t "$DASHBOARD_IMAGE" .`. Push the two Linux amd64 images to ECR. Use their immutable repository digests in the release file.
+3. Create a private, versioned S3 state bucket. From `deploy/hosted`, initialize the backend and configure an installation-specific `release.auto.tfvars.json`:
+
+```sh
+terraform init -backend-config="bucket=$STATE_BUCKET" -backend-config="key=control-plane/terraform.tfstate" -backend-config="region=us-east-1" -backend-config="use_lockfile=true"
+```
+
+```json
+{
+  "region": "us-east-1",
+  "vpc": "vpc-...",
+  "private_subnets": ["subnet-...", "subnet-..."],
+  "alerts_topic": "arn:aws:sns:us-east-1:ACCOUNT:scope-alerts",
+  "images": {
+    "api": "ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/scope-hosted/api@sha256:DIGEST",
+    "dashboard": "ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/scope-hosted/dashboard@sha256:DIGEST"
+  }
+}
+```
+
+4. Run `terraform plan -out=release.tfplan`, review it, and `terraform apply release.tfplan`. Open `terraform output -raw dashboard_url`, choose Sign in, and create and verify an account through Cognito. Each new identity gets its own workspace. The API issues an eight-hour HttpOnly cookie. Origin checks protect session mutations, and the API stores session digests. CLI clients continue to use scoped API keys.
+
+## Connect a customer AWS account
+
+1. In the workspace open **Settings → Cloud connections → Amazon Web Services**. Copy the hosted IAM principal and the workspace external ID from the instructions.
+2. In the paying AWS account deploy the existing GPU runner stack following [the runner deployment guide](../terraform/README.md). Publish its launcher and approved model image. Use a dedicated runner for each trust boundary. Add this variable to the runner environment's tfvars and apply it there:
+
+```hcl
+customer_trust = {
+  principal      = "arn:aws:iam::HOST_ACCOUNT:role/scope-hosted-web-api"
+  external_id    = "scope-WORKSPACE_UUID"
+  trusted_images = ["ACCOUNT.dkr.ecr.us-east-1.amazonaws.com/scope-dev/models@sha256:DIGEST"]
+}
+```
+
+3. Enter `terraform output -raw customer_runner_role` and the runner region in the dashboard. Test the connection. SCOPE checks that an incorrect external ID is denied, assumes the role with the workspace ID, checks the account identity and validates the queues, definitions and dispatch workflow in the account's regional `/scope/runner/config` parameter.
+4. Create a deployment using an approved image digest. Select the verified billing account, inspect the quote, and submit. SCOPE checks the account's EC2 GPU vCPU quota for that instance family and purchase type. The quota is a ceiling and does not guarantee available capacity. A confirmed quota failure is returned before creating the job.
+5. Job dispatch, polling, cancellation, CloudWatch logs and signed S3 downloads use the connection bound to the job. Disconnecting prevents new submissions. Retain the role while active jobs finish and while access to previous outputs is needed.
+
+## Operations and billing
+
+The API and webhook service migrate the database under a PostgreSQL advisory lock on startup. ECS replaces crashed tasks. Set the release's image digests back to a compatible prior build for application rollback. RDS retains automated backups for seven days and has deletion protection. Redis has TLS, private security-group access, automatic failover and seven-day snapshots. Monitor the unhealthy-target alarm and application logs at `/scope/scope-hosted-web`. Restore a backup into a separate database before using it for recovery.
+
+New hosted workspaces must use a verified customer connection. Admission defaults to two active jobs and USD 100 per workspace per UTC month. The server serializes admission per organization and reserves maximum configured GPU execution time including retries and SCOPE fees. Terminal settlement and usage rows share one transaction. Limits are configurable via `SCOPE_WORKSPACE_ACTIVE_JOBS` and `SCOPE_WORKSPACE_MONTHLY_USD` in the API environment. These limits apply to SCOPE-metered execution. AWS bills the owner of each account directly and can also charge for storage, NAT, idle nodes and networking. The host pays for its continuously running control-plane resources.

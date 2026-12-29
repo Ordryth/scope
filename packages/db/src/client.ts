@@ -11,3 +11,6 @@ export function createDatabase(url: string) {
     close: () => client.end({ timeout: 5 }),
   };
 }
+
+/** Typed Drizzle handle shared by application services. */
+export type Database = ReturnType<typeof createDatabase>['db'];

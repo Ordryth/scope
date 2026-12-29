@@ -15,6 +15,23 @@
       ],
       "outputs": []
     },
+    "@scope/dashboard#build": {
+      "env": [
+        "NEXT_PUBLIC_*",
+        "VITE_*",
+        "API_URL",
+        "NEXT_DIST_DIR",
+        "NEXT_STANDALONE"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**"
+      ]
+    },
     "test": {
       "dependsOn": [
         "build"
@@ -28,13 +45,35 @@
       "cache": false,
       "persistent": true,
       "passThroughEnv": [
+        "SCOPE_DASHBOARD_ORIGINS",
+        "SCOPE_API_BACKGROUND_TASKS",
+        "SCOPE_AWS_CONFIG_FILE",
+        "SCOPE_MARKET_CONFIG_FILE",
+        "LAMBDA_API_KEY",
+        "SCOPE_GCP_BILLING_KEY",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "GOOGLE_CLOUD_PROJECT",
+        "AZURE_*",
+        "KUBECONFIG",
+        "SCOPE_CALLBACK_ORIGIN",
+        "SCOPE_API_BASE_URL",
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
         "DATABASE_URL",
         "REDIS_URL",
         "HOST",
         "PORT",
         "API_HOST",
         "API_PORT",
-        "NODE_ENV"
+        "NODE_ENV",
+        "API_URL",
+        "NEXT_PUBLIC_*",
+        "VITE_*",
+        "BROWSER",
+        "NEXT_DIST_DIR"
       ]
     },
     "@scope/db#test": {
@@ -45,9 +84,20 @@
         "DATABASE_URL"
       ],
       "cache": false
+    },
+    "@scope/api#test": {
+      "dependsOn": [
+        "build"
+      ],
+      "cache": false,
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "REDIS_URL"
+      ]
     }
   },
   "globalDependencies": [
-    "tsconfig.base.json"
+    "tsconfig.base.json",
+    "apps/worker/gpu/checkpoint.py"
   ]
 }

@@ -1,0 +1,83 @@
+# SCOPE Dashboard
+
+The React, TypeScript, Tailwind and Next.js console for the SCOPE API. The GPU marketplace and pricing calculator are public. Sign in with your workspace email for jobs, deployments, usage and settings.
+
+## Use your existing SCOPE installation
+
+From the SCOPE repository root, follow the [local development guide](../../docs/local-development.md) to set up PostgreSQL, Redis, and a workspace key. Use Node.js 22 and pnpm 8.15.9.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+The dashboard opens at http://127.0.0.1:5173 and proxies `/v1` to the API at `http://127.0.0.1:3000`. If your API is already running, use `pnpm dev:dashboard`. To use a different API, set `API_URL` in `apps/frontend/.env.development.local`. To use a different dashboard port, run `pnpm --filter @scope/dashboard dev --port 5174`. Set `BROWSER=none` for a terminal-only server.
+
+Enter the same key you use with the CLI. Login validates it using `GET /v1/me`. The dashboard keeps the key in session storage for the current tab and clears it on sign-out. Settings can issue and revoke read or operator keys when you are signed in with a wildcard administrator key. Newly issued secrets appear once. Job notifications are a per-browser preference.
+
+For a second HTTP API process alongside a running SCOPE installation, build the backend and run the following from the backend directory. Point the dashboard's `.env.development.local` at `API_URL=http://127.0.0.1:3001`. The primary process continues scheduling jobs, so use the same backend revision for both processes when deploying.
+
+```powershell
+$env:API_PORT = '3001'
+$env:API_HOST = '127.0.0.1'
+$env:SCOPE_API_BACKGROUND_TASKS = 'false'
+node --env-file=.env apps/api/dist/index.js
+```
+
+Run the companion SCOPE API revision with `/v1/usage/analytics`, `/v1/keys`, job search filters and authenticated output links. The dashboard reflects the current tenant and the inventory reported by its API. Missing GPU quotes appear as dashes. The calculator compares cloud prices per GPU-hour. Jobs and usage display recorded platform charges.
+
+## Deploy to Vercel
+
+1. Import the SCOPE repository into Vercel. Set the project root to `apps/frontend`, enable access to files outside the root directory, and select the Next.js preset and Node.js 22. Use the repository pnpm lockfile.
+2. Set `API_URL` to the HTTPS origin of your SCOPE API in Vercel's project environment variables. Set it separately for Production and Preview if they use different backends. The dashboard proxies requests under `/v1` to that origin.
+3. Deploy and open a GPU detail link. By default, email sign-in opens the public hosted SCOPE workspace. For email sign-in to your own deployment, configure the API contract below, set `NEXT_PUBLIC_AUTH_MODE=session`, and redeploy. Verify access by opening a private page.
+
+To preview the production build locally, set `API_URL` in `.env.local`, then run `pnpm build` and `pnpm start`.
+
+### Hosted identity contract
+
+The browser sends a same-origin session cookie in session mode. The API must implement:
+
+- `GET /v1/auth/login?returnTo=/local/path` to start identity-provider sign-in, redeem invitations, validate the local return destination, and redirect back. Configure the callback on the dashboard origin.
+- `GET /v1/me` to return workspace identity for a valid session or HTTP 401. Enforce workspace authorization on every private route.
+- `POST /v1/auth/logout` to invalidate the session and expire the cookie. Issue a host-only Secure, HttpOnly, SameSite cookie, enforce CSRF protection on mutations, and send private, no-store cache headers on private responses.
+
+Verify cookie forwarding through the deployed proxy. Use an invited staging user to sign in, reload a private deep link, and sign out. Confirm private requests then return 401.
+
+## Getting started in the console
+
+The homepage links to the public GPU marketplace and the workspace. Visitors can compare pricing without a key. Sign in to an existing workspace to deploy a container, review an estimate, and submit a job. Open workspace takes authenticated users to `/overview`.
+
+The overview has shortcuts to deployment creation, CLI setup, and cloud connections. **Find a page** (Ctrl/Cmd+K) searches destinations by task, including logs, costs, and keys. **Connect the CLI** displays commands for the current API and the expected organization ID. Workspace administrators can create a job-runner key there.
+
+## Cloud connections API integration
+
+Open **Settings → Cloud connections** to prepare account details for AWS, Azure, Google Cloud, CoreWeave, or Lambda. With an API that returns 404 or 501 for the connections collection, the form exports a JSON setup draft for the operator. Drafts contain account identifiers and region. The dashboard keeps form input in memory until the dialog closes.
+
+AWS connections use a workspace IAM role. Google Cloud, Azure, CoreWeave, and Lambda connections download a one-time pairing file for a provider runner. Download the runner from the setup dialog, start it in the provider environment, then test the connection. Provider credentials stay on that runner.
+
+Select a verified billing account in the Run dialog. The dashboard sends its connection ID with the estimate and submission. A paired runner uses its configured on-demand pool. Workspace-default routing also offers provider and region restrictions, checkpoint settings, and flexible batch scheduling when the operator has configured marketplace pools.
+
+## Inspect a run
+
+Open a deployment, choose **Run job**, and expand **Scheduling, budget and webhook** to configure a run. The estimate uses the same placement options as submission. Queue priority and the completion webhook apply on submission. A job's detail page shows its provider state, logs, attempt history, checkpoint information when reported, metered costs, and result download.
+
+**Usage** separates cloud charges and platform fees for the selected dates. Spot reliability and savings use the API's rolling 30-day measurement window. **Pricing** lists per-second billing rates and regional offers. The **GPU marketplace** shows provider feed freshness, operator pool configuration, and published hardware with links to each GPU's regional quotes.
+
+## Development and testing
+
+| Directory | Contents |
+| --- | --- |
+| `src/pages/` | Next.js routes and page entry points |
+| `src/features/` | Marketplace, workload management, usage, cloud connections and CLI setup |
+| `src/components/` | Dashboard shell, navigation and shared interface components |
+| `src/lib/` | API client, shared data types, branding and URL helpers |
+| `src/styles/` | Global styles and responsive layouts |
+| `public/` | Logos, favicon and homepage animation |
+| `tests/` | Playwright browser tests |
+
+Run `pnpm build` to type-check and build the application. Run `pnpm test:e2e` for browser checks. Playwright starts the dashboard and a separate hosted-session instance. Install Chromium with `pnpm exec playwright install chromium` or set `CHROMIUM_PATH` to an existing Chrome executable. The public marketplace test needs no credentials. Set `DASHBOARD_TEST_URL` and `DASHBOARD_TEST_KEY` for a disposable workspace to exercise authenticated pages and key management. Set `DASHBOARD_TEST_LOCAL_QUEUE=1` only with an isolated local queue to test job submission, cancellation and re-run.
+
+## Branding and license
+
+Edit `src/lib/brand.ts` to change the product name, accent color, documentation and source links. The logo assets are in `public/`. `NEXT_PUBLIC_BILLING_URL` optionally links Settings to your managed billing portal. The layout and theme tokens are in `src/styles/globals.css`. Fonts are self-hosted. Licensed under Apache 2.0.

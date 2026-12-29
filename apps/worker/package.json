@@ -8,14 +8,23 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js",
-    "dev": "tsx watch src/index.ts"
+    "dev": "turbo run build \"--filter=@scope/worker^...\" && dotenv -e ../../.env -- tsx watch src/index.ts",
+    "test": "node --test",
+    "test:docker": "turbo run build --filter=@scope/api --filter=@scope/worker && node smoke/local.mjs"
   },
   "dependencies": {
     "bullmq": "^5.62.0",
     "@scope/queue": "workspace:*",
-    "@scope/shared": "workspace:*"
+    "@scope/shared": "workspace:*",
+    "@scope/db": "workspace:*",
+    "@scope/storage": "workspace:*",
+    "drizzle-orm": "^0.45.1",
+    "dockerode": "^4.0.9",
+    "ipaddr.js": "^2.2.0",
+    "ioredis": "^5.8.0"
   },
   "devDependencies": {
-    "tsx": "^4.20.0"
+    "tsx": "^4.20.0",
+    "@types/dockerode": "^3.3.43"
   }
 }

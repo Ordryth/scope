@@ -1,0 +1,13 @@
+variable "name" { type = string }
+variable "region" { type = string }
+variable "subnets" { type = list(string) }
+variable "worker_sg" { type = string }
+variable "instance_profile" { type = string }
+variable "job_role" { type = string }
+variable "execution_role" { type = string }
+variable "image" { type = string }
+variable "output_bucket" { type = string }
+variable "model_bucket" { type = string }
+variable "log_group" { type = string }
+variable "instance_types" { type = list(string) }
+variable "max_vcpus" { type = number }

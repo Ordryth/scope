@@ -1,0 +1,6 @@
+# Shared dependency, environment, and build exclusions live in the root .gitignore.
+.vercel/
+test-results/
+playwright-report/
+.next*
+next-env.d.ts

@@ -15,11 +15,13 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "generate": "drizzle-kit generate",
     "migrate": "drizzle-kit migrate",
-    "test": "node --test"
+    "test": "node --test",
+    "seed": "node dist/seed.js"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.1",
-    "postgres": "^3.4.7"
+    "postgres": "^3.4.7",
+    "@scope/core": "workspace:*"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.8"

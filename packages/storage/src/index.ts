@@ -8,5 +8,5 @@ export interface ObjectStorage {
   delete(key: string): Promise<void>;
 }
 
-export { LocalStorage } from './local.js';
+export { LocalStorage, localJobStorage } from './local.js';
 export { S3Storage } from './s3.js';

@@ -1,0 +1,120 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+async function session(page: Page) {
+  await page.addInitScript(() =>
+    localStorage.setItem('compute.console.key:' + location.origin, 'test-session'),
+  );
+  await page.route('**/v1/**', (r) =>
+    r.fulfill({ status: 404, json: { error: { message: 'Route not found' } } }),
+  );
+  await page.route('**/v1/me', (r) =>
+    r.fulfill({ json: { org: { id: 'org_test', name: 'Lab' }, user: null, key: 'Test' } }),
+  );
+  await page.route('**/v1/keys', (r) => r.fulfill({ json: { current: 'key', keys: [] } }));
+}
+test('operator-managed API allows a setup draft without registering an account', async ({ page }) => {
+  await session(page);
+  await page.goto('/settings');
+  await page.getByRole('link', { name: /Cloud connections/ }).click();
+  await expect(page.getByText(/This API uses operator-managed/)).toBeVisible();
+  for (const [name, field] of [
+    ['Microsoft Azure', 'Subscription ID'],
+    ['Google Cloud', 'Project ID'],
+    ['Lambda', 'Registered credential reference'],
+    ['CoreWeave', 'Kubernetes namespace'],
+  ]) {
+    await page.getByRole('button', { name: 'Set up ' + name }).click();
+    await expect(page.getByLabel(field)).toBeVisible();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Set up Amazon Web Services' }).click();
+  await page.getByLabel('Connection name').fill('Training');
+  await page.getByLabel('IAM role ARN').fill('arn:aws:iam::123456789012:role/scope-batch');
+  await page.getByLabel('Region', { exact: true }).fill('us-east-1');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download setup draft' }).click();
+  expect((await download).suggestedFilename()).toBe('aws-connection-draft.json');
+});
+test('a forbidden response shows the API error', async ({ page }) => {
+  await session(page);
+  await page.route('**/v1/cloud-connections', (r) =>
+    r.fulfill({ status: 403, json: { error: { message: 'Insufficient permission' } } }),
+  );
+  await page.goto('/settings/cloud-connections');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Insufficient permission');
+  await expect(page.getByText('Download setup draft')).toHaveCount(0);
+});
+test('proposed API verifies an account, binds job billing and disconnects', async ({ page }) => {
+  await session(page);
+  let phase = 'absent';
+  let submitted: Record<string, unknown> | undefined;
+  const connection = () => ({
+    id: 'conn_a',
+    name: 'Training',
+    provider: 'aws',
+    account: '123456789012',
+    region: 'us-east-1',
+    status: phase,
+  });
+  await page.route('**/v1/cloud-connections', async (r) => {
+    if (r.request().method() === 'POST') {
+      expect(r.request().postDataJSON().configuration.roleArn).toContain('123456789012');
+      phase = 'pending';
+      return r.fulfill({ status: 201, json: connection() });
+    }
+    return r.fulfill({
+      json: {
+        connections: phase === 'absent' ? [] : [connection()],
+        canRouteJobs: true,
+        setup: { aws: { instructions: 'Use external ID lab-123.' } },
+      },
+    });
+  });
+  await page.route('**/v1/cloud-connections/conn_a/test', (r) => {
+    phase = 'verified';
+    return r.fulfill({ json: connection() });
+  });
+  await page.route('**/v1/cloud-connections/conn_a', (r) => {
+    expect(r.request().method()).toBe('DELETE');
+    phase = 'absent';
+    return r.fulfill({ status: 204 });
+  });
+  await page.route('**/v1/deployments/dep_test', (r) =>
+    r.fulfill({
+      json: {
+        id: 'dep_test',
+        name: 'Demo',
+        status: 'active',
+        createdAt: new Date().toISOString(),
+        gpuType: 'a10g',
+      },
+    }),
+  );
+  await page.route('**/v1/jobs?**', (r) =>
+    r.fulfill({ json: { data: [], pageInfo: { hasMore: false, endCursor: null } } }),
+  );
+  await page.route('**/v1/jobs', (r) => {
+    submitted = r.request().postDataJSON();
+    return r.fulfill({ json: { id: 'job_test' } });
+  });
+  await page.goto('/settings/cloud-connections');
+  await page.getByRole('button', { name: 'Set up Amazon Web Services' }).click();
+  await expect(page.getByText('Use external ID lab-123.')).toBeVisible();
+  await page.getByLabel('Connection name').fill('Training');
+  await page.getByLabel('IAM role ARN').fill('arn:aws:iam::123456789012:role/Scope');
+  await page.getByLabel('Region', { exact: true }).fill('us-east-1');
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await expect(page.getByText('pending', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Test connection' }).click();
+  await expect(page.getByText('verified', { exact: true })).toBeVisible();
+  await page.goto('/deployments/dep_test');
+  await page.getByRole('button', { name: 'Run job', exact: true }).click();
+  await page.getByLabel('Billing account').selectOption('conn_a');
+  await expect(page.getByText('Billed to 123456789012 · us-east-1')).toBeVisible();
+  await page.getByRole('button', { name: 'Submit job' }).click();
+  await expect.poll(() => submitted?.connectionId).toBe('conn_a');
+  await page.goto('/settings/cloud-connections');
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm disconnect' }).click();
+  await expect(page.getByText('Choose a provider below to add your first account.')).toBeVisible();
+});

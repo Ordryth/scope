@@ -1,0 +1,104 @@
+import { readFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { cloudRuns, createDatabase, deployments, jobs, organizations } from '@scope/db';
+import { remotePool } from './market/config.js';
+import { artifactUrl } from './market/artifacts.js';
+import { azurePoolCapacity } from './market/executors.js';
+import { coreweaveCapacity, gcpCapacity } from './market/inventory.js';
+import { lambdaHeaders, lambdaApi, json } from './market/feeds.js';
+import { pollCloud, type SavedSpec } from './market/lifecycle.js';
+import { objectKey, runSpec } from './market/launcher.js';
+import { runnerProfile, runnerProviders } from './services/runner-jobs.js';
+
+const read = (path: string) => JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''));
+const pair = z.object({origin:z.string().url().startsWith('https://'),connectionId:z.string().uuid(),
+  token:z.string().regex(/^scp_runner_[A-Za-z0-9_-]{43}$/),provider:runnerProviders,region:z.string()}).parse(read(process.argv[2]??'pairing.json'));
+const config = z.object({pool:remotePool,hourlyMicros:z.number(),vram:z.number(),trustedImages:z.array(z.string())}).parse(read(process.argv[3]??'runner.json'));
+const pool=config.pool;
+if(pool.spot || pool.provider!==pair.provider || pool.region!==pair.region) throw Error('Configure an on-demand pool matching the pairing file.');
+const profile = runnerProfile.parse({provider:pool.provider,region:pool.region,instanceType:pool.instanceType,gpu:pool.gpu,
+  cards:pool.cards,vram:config.vram,hourlyMicros:config.hourlyMicros,trustedImages:config.trustedImages,
+  // Only these public fields are sent to SCOPE.
+});
+const api = new URL('/v1/runners/'+pair.connectionId, pair.origin).href;
+async function post(path:string,body:unknown) {
+  const response=await fetch(api+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
+    headers:{Authorization:'Bearer '+pair.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!response.ok) throw Error('SCOPE returned HTTP '+response.status);
+  return response.status===204?null:response.json();
+}
+async function checkProvider() {
+  if(pool.provider==='gcp') return (await gcpCapacity(pool))!=='unavailable';
+  if(pool.provider==='azure') return (await azurePoolCapacity(pool))!=='unavailable';
+  if(pool.provider==='coreweave'){await coreweaveCapacity(pool);return true;}
+  const res=await json<{data:Record<string,{regions_with_capacity_available:{name:string}[]}>}>(lambdaApi+'/instance-types',{headers:lambdaHeaders()});
+  return !!res.data[pool.instanceType]?.regions_with_capacity_available.some(r=>r.name===pool.region);
+}
+const taskSchema=z.object({jobId:z.string().uuid(),spec:runSpec,state:z.string(),cancel:z.boolean(),download:z.boolean(),profile:runnerProfile});
+if(!process.env.DATABASE_URL)throw Error('Set DATABASE_URL to a dedicated local runner database.');
+const database=createDatabase(process.env.DATABASE_URL), db=database.db;
+const instance=await db.transaction(async tx=>{
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(53818721)`);
+  await tx.execute(sql`CREATE TABLE IF NOT EXISTS scope_runner_identity (singleton boolean PRIMARY KEY CHECK(singleton), connection_id uuid NOT NULL, instance_id uuid NOT NULL)`);
+  await tx.execute(sql`INSERT INTO scope_runner_identity VALUES(true,${pair.connectionId},${randomUUID()}) ON CONFLICT DO NOTHING`);
+  const [row]=await tx.execute(sql`SELECT connection_id,instance_id FROM scope_runner_identity WHERE singleton`);
+  if(row?.connection_id!==pair.connectionId)throw Error('Use one dedicated persistent database per paired connection');
+  return String(row.instance_id);
+});
+async function sync(task:z.infer<typeof taskSchema>){
+  const s=task.spec,path='/jobs/'+s.id;
+  if(s.id!==task.jobId)throw Error('Inconsistent job ID');
+  const [j]=await db.select().from(jobs).where(eq(jobs.id,s.id));
+  if(j && (j.orgId!==s.org || j.providerUsed!==pair.provider))throw Error('Wrong local database for this connection');
+  if(!j){
+    if(task.state==='completed')throw Error('Restore the runner database to renew this output link');
+    if(task.cancel){await post(path,{status:'cancelled'});return;}
+    if(!config.trustedImages.includes(s.image) || s.gpu!==pool.gpu || s.cards!==pool.cards ||
+      task.profile.instanceType!==pool.instanceType || task.profile.hourlyMicros!==profile.hourlyMicros){
+      await post(path,{status:'failed',error:'Job does not match current runner settings'});return;
+    }
+    await db.transaction(async tx=>{
+      await tx.insert(organizations).values({id:s.org,name:'Paired runner workspace'}).onConflictDoNothing();
+      await tx.insert(deployments).values({id:s.id,orgId:s.org,name:'Runner job',slug:s.id,containerImage:s.image,gpuType:pool.gpu,
+        gpuCount:s.cards,timeoutSeconds:s.timeout}).onConflictDoNothing();
+      await tx.insert(jobs).values({id:s.id,orgId:s.org,deploymentId:s.id,status:'queued',queuedAt:new Date(),executionGpuCount:s.cards,
+        providerUsed:pool.provider,gpuTypeUsed:pool.gpu,regionUsed:pool.region,placement:{provider:pool.provider,region:pool.region,gpu:pool.gpu,
+        spot:false,instanceType:pool.instanceType,pricePerHour:profile.hourlyMicros*s.cards/1e6,quotedAt:new Date().toISOString(),vsAws:null,vsBestAlternative:null}}).onConflictDoNothing();
+      await tx.insert(cloudRuns).values({jobId:s.id,poolId:pair.connectionId,spec:{pool,model:s}}).onConflictDoNothing();
+    });
+    return;
+  }
+  if(task.download && j.status==='completed'){
+    const [run]=await db.select().from(cloudRuns).where(and(eq(cloudRuns.jobId,s.id),eq(cloudRuns.poolId,pair.connectionId)));
+    if(!run)throw Error('Missing local artifact record');
+    const saved=run.spec as SavedSpec;
+    await post(path,{downloadUrl:await artifactUrl(saved.pool,objectKey(saved.model))});return;
+  }
+  if(task.cancel && (j.status==='queued'||j.status==='running'))
+    await db.update(cloudRuns).set({cancelRequested:true,nextPollAt:new Date()}).where(eq(cloudRuns.jobId,s.id));
+  await post(path,{status:j.status,gpuMs:String(j.gpuMs??0),...(j.error?{error:j.error.slice(0,1000)}:{})});
+}
+console.info('Polling SCOPE for',pair.provider,'jobs in',pair.region);
+let stopped=false,lastCheck=0,ready=false;
+for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopped=true;});
+try{
+  while(!stopped){
+    // Reconcile and release already accepted provider resources even if SCOPE is offline.
+    await pollCloud(db,()=>console.error('Provider reconciliation deferred'),pair.connectionId).catch(()=>console.error('Local database unavailable'));
+    try{
+      if(Date.now()-lastCheck>60000){
+        try{ready=await checkProvider();}catch{ready=false;}
+        if(!ready)console.error('Pool check failed. Check provider credentials, region and available GPU capacity.');
+        lastCheck=Date.now();
+      }
+      const response=z.object({tasks:z.array(taskSchema)}).parse(await post('/poll',{...profile,ready,instance}));
+      for(const task of response.tasks){
+        try{await sync(task);}catch(e){console.error('Job synchronization deferred',task.jobId,e instanceof Error && /^SCOPE returned HTTP \d+$/.test(e.message)?e.message:'');}
+      }
+    }catch(e){console.error(e instanceof Error && /^SCOPE returned HTTP \d+$/.test(e.message)?e.message:'Runner heartbeat deferred');}
+    if(!stopped)await sleep(5000);
+  }
+}finally{await database.close();}

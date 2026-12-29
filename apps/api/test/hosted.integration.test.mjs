@@ -1,0 +1,117 @@
+import process from 'node:process';
+import { randomBytes, createHash, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { browserSessions, createDatabase, deployments, organizations, users, cloudConnections, jobs, usageRecords } from '@scope/db';
+import { buildServer } from '../dist/server.js';
+
+describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => {
+  let database, app, org, user, dep;
+  const raw = randomBytes(32).toString('base64url');
+  const cookie = '__Host-scope-session=' + raw,
+    origin = 'https://console.example.org';
+  beforeAll(async () => {
+    process.env.SCOPE_OIDC_ISSUER = 'https://issuer.example.org';
+    process.env.SCOPE_OIDC_CLIENT_ID = 'test';
+    process.env.SCOPE_PUBLIC_ORIGIN = origin;
+    process.env.SCOPE_TRUSTED_PRINCIPAL = 'arn:aws:iam::111111111111:role/test';
+    process.env.SCOPE_API_BACKGROUND_TASKS = 'false';
+    database = createDatabase(process.env.DATABASE_URL);
+    [org] = await database.db
+      .insert(organizations)
+      .values({ name: 'Hosted boundary', requiresConnection: true })
+      .returning();
+    [user] = await database.db
+      .insert(users)
+      .values({ orgId: org.id, email: raw + '@example.org', role: 'owner' })
+      .returning();
+    [dep] = await database.db
+      .insert(deployments)
+      .values({ name: 'Boundary test', slug: 'boundary', orgId: org.id, containerImage: 'image' })
+      .returning();
+    await database.db
+      .insert(browserSessions)
+      .values({
+        userId: user.id,
+        digest: createHash('sha256').update(raw).digest('hex'),
+        expiresAt: new Date(Date.now() + 60000),
+      });
+    app = buildServer(async () => {}, { db: database.db, queue: {} });
+  });
+  afterAll(async () => {
+    await app?.close();
+    if (user) await database.db.delete(browserSessions).where(eq(browserSessions.userId, user.id));
+    if (org) {
+      await database.db.delete(usageRecords).where(eq(usageRecords.orgId, org.id));
+      await database.db.delete(jobs).where(eq(jobs.orgId, org.id));
+      await database.db.delete(cloudConnections).where(eq(cloudConnections.orgId, org.id));
+      await database.db.delete(deployments).where(eq(deployments.orgId, org.id));
+      await database.db.delete(users).where(eq(users.orgId, org.id));
+      await database.db.delete(organizations).where(eq(organizations.id, org.id));
+    }
+    await database?.close();
+  });
+  test('a cookie authenticates the owner, rejects foreign-origin mutations and cannot spend operator funds', async () => {
+    const me = await app.inject({ url: '/v1/me', headers: { cookie } });
+    expect(me.json().org.id).toBe('org_' + org.id);
+    const payload = { deploymentId: 'dep_' + dep.id, input: {} };
+    const submit = async (headers, body) =>
+      app.inject({ method: 'POST', url: '/v1/jobs', headers, payload: body });
+    expect((await submit({ cookie, origin: 'https://foreign.example' }, payload)).statusCode).toBe(403);
+    expect((await submit({ cookie, origin }, payload)).statusCode).toBe(409);
+    const wrong = await submit(
+      { cookie, origin },
+      { ...payload, connectionId: '00000000-0000-4000-a000-000000000001' },
+    );
+    expect(wrong.statusCode).toBe(409);
+    const list = await app.inject({ url: '/v1/cloud-connections', headers: { cookie } });
+    expect(list.json()).toMatchObject({
+      requiresConnection: true,
+      supportedProviders: ['aws','gcp','azure','coreweave','lambda'],
+      connections: [],
+    });
+    expect(
+      (await app.inject({ method: 'POST', url: '/v1/auth/logout', headers: { cookie, origin } }))
+        .statusCode,
+    ).toBe(204);
+    expect((await app.inject({ url: '/v1/me', headers: { cookie } })).statusCode).toBe(401);
+  });
+  test('pairs four isolated provider runners, settles one charge per job, and renews output links', async () => {
+    const token=randomBytes(32).toString('hex');
+    await database.db.insert(browserSessions).values({userId:user.id,digest:createHash('sha256').update(token).digest('hex'),expiresAt:new Date(Date.now()+60000)});
+    const userHeaders={cookie:'__Host-scope-session='+token,origin};
+    const api=(path,method='GET',payload,headers=userHeaders)=>app.inject({url:'/v1'+path,method,headers,payload});
+    const image='registry.example/model@sha256:'+'a'.repeat(64);
+    await database.db.update(deployments).set({containerImage:image,gpuType:'h100'}).where(eq(deployments.id,dep.id));
+    let other;
+    for(const provider of ['gcp','azure','coreweave','lambda']){
+      const response=await api('/cloud-connections','POST',{provider,name:'test',region:'east',configuration:{}});
+      expect(response.statusCode).toBe(201);
+      const {id,pairing}=response.json(), runner={authorization:'Bearer '+pairing.token};
+      const poll='/runners/'+id+'/poll', profile={provider,region:'east',ready:true,instance:randomUUID(),
+        gpu:'h100',cards:1,vram:80,hourlyMicros:1000000,instanceType:'fixture',trustedImages:[image]};
+      const body={connectionId:id,deploymentId:'dep_'+dep.id,input:{prompt:'hi'}};
+      expect((await api('/jobs','POST',body)).statusCode).toBe(409);
+      if(other) expect((await api(poll,'POST',profile,other)).statusCode).toBe(401);
+      expect((await api(poll,'POST',profile,runner)).statusCode).toBe(200);
+      expect((await api(poll,'POST',{...profile,instance:randomUUID()},runner)).statusCode).toBe(409);
+      const quote=await api('/jobs/estimate','POST',body);
+      expect(quote.json().estimates[0].provider).toBe(provider);
+      const submit=await api('/jobs','POST',body);
+      expect(submit.statusCode).toBe(202);
+      const items=(await api(poll,'POST',profile,runner)).json().tasks;
+      expect(items).toHaveLength(1);
+      const path='/runners/'+id+'/jobs/'+items[0].jobId;
+      const done={status:'completed',gpuMs:'3000'};
+      expect((await api(path,'POST',done,runner)).statusCode).toBe(204);
+      expect((await api(path,'POST',done,runner)).statusCode).toBe(204);
+      const url='https://storage.googleapis.com/test/fixture';
+      expect((await api(path,'POST',{downloadUrl:url},runner)).statusCode).toBe(204);
+      const output=await api('/jobs/'+submit.json().id+'/output?link=1');
+      expect(output.json().url).toBe(url);
+      const usage=await database.db.select().from(usageRecords).where(eq(usageRecords.jobId,items[0].jobId));
+      expect(usage).toHaveLength(1); expect(usage[0].provider).toBe(provider);
+      other=runner;
+    }
+  });
+});

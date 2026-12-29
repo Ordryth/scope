@@ -2,7 +2,8 @@ import { Queue } from 'bullmq';
 import type { JobPayload } from '@scope/shared';
 
 /** Queue shared by SCOPE producers and workers. */
-export const jobQueueName = 'scope-jobs';
+export const jobQueueName = 'execute';
+export const jobQueuePrefix = 'scope:jobs';
 
 /** Parse a Redis URL, including authentication, database number and TLS. */
 export function redisConnection(value: string) {
@@ -25,12 +26,13 @@ export function redisConnection(value: string) {
 /** Open the job producer connection. The caller owns its lifecycle. */
 export function createJobQueue(url: string): Queue<JobPayload> {
   return new Queue<JobPayload>(jobQueueName, {
-    connection: { ...redisConnection(url), maxRetriesPerRequest: 1, enableOfflineQueue: false },
+    prefix: jobQueuePrefix,
+    connection: { ...redisConnection(url), maxRetriesPerRequest: 1, commandTimeout: 3000, enableOfflineQueue: false },
     defaultJobOptions: {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 1000 },
-      removeOnComplete: { count: 1000 },
-      removeOnFail: { count: 1000 },
+      attempts: 4,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: { age: 86400 },
+      removeOnFail: { age: 604800 },
     },
   });
 }

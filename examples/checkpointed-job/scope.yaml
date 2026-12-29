@@ -1,0 +1,8 @@
+name: checkpointed-sum
+gpu: a10g
+container:
+  dockerfile: ./Dockerfile
+timeout: 300
+scaling:
+  min: 0
+  max: 1

@@ -1,0 +1,82 @@
+{
+  "awsRegions": [
+    "us-east-1"
+  ],
+  "azureRegions": [
+    "eastus"
+  ],
+  "gcpRegions": [
+    "us-central1"
+  ],
+  "pools": [
+    {
+      "id": "gcp-l4",
+      "provider": "gcp",
+      "region": "us-central1",
+      "instanceType": "g2-standard-4",
+      "gpu": "l4",
+      "cards": 1,
+      "coldStartSeconds": 120,
+      "registries": [
+        "us-central1-docker.pkg.dev",
+        "docker.io"
+      ],
+      "project": "YOUR_PROJECT",
+      "serviceAccount": "batch@YOUR_PROJECT.iam.gserviceaccount.com",
+      "bootImage": "projects/YOUR_PROJECT/global/images/scope-gpu-batch",
+      "bucket": "YOUR_GCS_BUCKET"
+    },
+    {
+      "id": "azure-t4",
+      "provider": "azure",
+      "region": "eastus",
+      "instanceType": "Standard_NC4as_T4_v3",
+      "gpu": "t4",
+      "cards": 1,
+      "coldStartSeconds": 90,
+      "registries": [
+        "YOUR_REGISTRY.azurecr.io",
+        "docker.io"
+      ],
+      "pool": "scope-t4",
+      "endpoint": "https://YOUR_ACCOUNT.eastus.batch.azure.com",
+      "storageAccount": "YOUR_STORAGE_ACCOUNT",
+      "bucket": "outputs"
+    },
+    {
+      "id": "cw-h100",
+      "provider": "coreweave",
+      "region": "US-EAST-04",
+      "instanceType": "hgx-h100",
+      "gpu": "h100",
+      "cards": 8,
+      "coldStartSeconds": 30,
+      "registries": [
+        "docker.io"
+      ],
+      "context": "YOUR_CONTEXT",
+      "namespace": "scope",
+      "nodeSelector": {
+        "gpu.nvidia.com/class": "YOUR_H100_NODE_CLASS"
+      },
+      "uploaderImage": "YOUR_REGISTRY/scope-uploader:1",
+      "bucket": "YOUR_S3_BUCKET",
+      "s3Region": "us-east-1"
+    },
+    {
+      "id": "lambda-a100",
+      "provider": "lambda",
+      "region": "us-west-1",
+      "instanceType": "gpu_1x_a100",
+      "gpu": "a100-40gb",
+      "cards": 1,
+      "coldStartSeconds": 120,
+      "registries": [
+        "docker.io"
+      ],
+      "sshKey": "YOUR_KEY",
+      "bucket": "YOUR_S3_BUCKET",
+      "s3Region": "us-west-1"
+    }
+  ]
+}

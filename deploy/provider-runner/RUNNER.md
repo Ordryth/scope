@@ -1,0 +1,61 @@
+﻿# Connect your provider to SCOPE
+
+In the hosted dashboard open **Settings → Cloud connections**, add Google Cloud, Azure, CoreWeave or Lambda, and enter the region of your GPU resources. Save the one-time pairing.json download in a private folder. Download and extract the provider-runner source archive into a separate folder. Run the following commands from the extracted directory.
+
+## Prepare the GPU account
+
+Use one dedicated on-demand GPU pool, one pairing and one persistent PostgreSQL 15 database per runner. SCOPE sends work over outbound HTTPS. The provider and storage credentials are read on your runner. Compute, networking and storage charges go to the accounts you configure.
+
+| Provider | Prepare before pairing |
+| --- | --- |
+| Google Cloud | Enable Batch, Compute Engine and Cloud Storage in your project. Give the runner application default credentials with Batch job creation/read/delete, zonal inventory access, permission to use the VM service account, and permission to sign GCS read/write URLs. Supply a Batch-compatible Linux GPU boot image with NVIDIA drivers, NVIDIA Container Toolkit, Docker, Python 3 and registry pull access. Set the VM service account, machine type, region and bucket. |
+| Azure | Provide Azure Identity credentials for your tenant such as AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET. Use a dedicated Linux GPU Batch pool with one task slot per node, Docker, NVIDIA runtime, Python 3 and registry access. Grant Batch job/task management and pool/node reads, plus Blob access and permission to generate user-delegation SAS URLs. Set the Batch endpoint, pool, storage account and container. |
+| CoreWeave | Install kubectl and configure a context and dedicated namespace with Job/Pod access, node reads and permission to list pods for capacity checks. Specify the GPU node selector, image pull secret if required and a trusted uploader image containing sh, tar and curl. Configure an Amazon S3 bucket and scoped AWS credentials for output. Isolate model pods from service-account credentials and metadata through cluster policies. |
+| Lambda | Set LAMBDA_API_KEY on the runner. Register the SSH key named in your config and select an instance type in its actual region. Use an image with cloud-init, Python 3, Docker, NVIDIA runtime and registry access. Configure an Amazon S3 bucket and scoped AWS credentials for output. |
+
+## Start the runner
+
+1. Install Node 22 and pnpm 8.15.9. Install dependencies and build the runner.
+
+   ```sh
+   pnpm install --frozen-lockfile
+   pnpm -r --filter @scope/api... run build
+   ```
+
+2. Copy the object for your provider from `deploy/marketplace/pools.example.json` into the `pool` field of a new `runner.json`. Replace every placeholder. Use `spot: false`. Set the approved model image by immutable digest. Set `vram` to memory per GPU and `hourlyMicros` to your on-demand USD rate per GPU-hour multiplied by one million. For a four-GPU node at $8/hour, enter 2000000. The hosted estimate is a timeout ceiling at this configured rate.
+
+   ```json
+   {
+     "pool": {
+       "id": "my-gcp-l4",
+       "provider": "gcp",
+       "region": "us-central1",
+       "instanceType": "g2-standard-4",
+       "gpu": "l4",
+       "cards": 1,
+       "coldStartSeconds": 120,
+       "spot": false,
+       "registries": ["us-central1-docker.pkg.dev"],
+       "project": "YOUR_PROJECT",
+       "serviceAccount": "batch@YOUR_PROJECT.iam.gserviceaccount.com",
+       "bootImage": "projects/YOUR_PROJECT/global/images/YOUR_GPU_IMAGE",
+       "bucket": "YOUR_OUTPUT_BUCKET"
+     },
+     "vram": 24,
+     "hourlyMicros": 1000000,
+     "trustedImages": ["YOUR_REGISTRY/YOUR_MODEL@sha256:YOUR_64_HEX_DIGEST"]
+   }
+   ```
+
+3. Set DATABASE_URL to your dedicated runner database, migrate it, and start polling. On PowerShell use `$env:DATABASE_URL = 'postgresql://...'`. Protect and back up the database. It records provider job IDs, preventing an ambiguous API response from launching the same VM again.
+
+   ```sh
+   export DATABASE_URL='postgresql://USER:PASSWORD@HOST:5432/scope_runner'
+   pnpm --filter @scope/db migrate
+   node apps/api/dist/provider-runner.js /private/path/pairing.json runner.json
+   ```
+
+4. In the dashboard test the connection. Create a deployment with the approved image, GPU type and whole-node card count. Select this connection when estimating and submitting. A successful run produces a download link and a workspace usage record. Queue and execution time depend on provider capacity. Confirm your first real job against your provider console.
+
+Keep the runner online to execute jobs, reconcile cancellations, release resources and renew download links. Run it under a process supervisor. Reuse the same database after a restart. If a runner is lost during a job, inspect the provider console for remaining resources. To replace credentials or infrastructure, finish active work and pair a new connection with its own database. AWS continues to use the native IAM role connection.
+For the CLI, build the included client with `pnpm --filter @scope/cli build`. Use `scope connections` to find an ID, then `scope estimate MODEL --connection ID` or `scope run MODEL --connection ID --wait`.

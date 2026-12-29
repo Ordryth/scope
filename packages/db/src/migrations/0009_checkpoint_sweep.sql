@@ -1,0 +1,1 @@
+ALTER TABLE "job_plans" ADD COLUMN "sweep_at" timestamp with time zone;

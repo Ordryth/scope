@@ -3,5 +3,8 @@ import type { createJobQueue } from '@scope/queue';
 
 /** Check the database and queue connections used by the readiness probe. */
 export function checkReadiness(db: ReturnType<typeof createDatabase>, queue: ReturnType<typeof createJobQueue>) {
-  return async () => { await Promise.all([db.ping(), queue.getWaitingCount()]); };
+  return async () => {
+    if (!queue.redisVersion) throw new Error('Waiting for initial Redis connection');
+    await Promise.all([db.ping(), queue.getWaitingCount()]);
+  };
 }
