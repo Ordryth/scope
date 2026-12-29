@@ -1,0 +1,36 @@
+{
+  "name": "scope",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": "github:Ordryth-Org/SCOPE",
+  "packageManager": "pnpm@8.15.9",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "eslint .",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "db:generate": "pnpm --filter @scope/db generate",
+    "db:migrate": "pnpm --filter @scope/db migrate"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.1",
+    "@types/node": "^20.19.0",
+    "eslint": "9.39.1",
+    "typescript-eslint": "8.48.0",
+    "typescript": "~5.9.3",
+    "turbo": "^2.5.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "light-my-request": "6.6.0"
+    },
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
