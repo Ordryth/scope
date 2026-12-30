@@ -54,10 +54,9 @@ const nav = [
 function Logo() {
   return (
     <img
-      className="header-wordmark"
       src={brand.logo}
-      width={2224}
-      height={528}
+      width={119}
+      height={34}
       alt={brand.name}
     />
   );

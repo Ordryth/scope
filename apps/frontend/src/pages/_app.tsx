@@ -9,7 +9,7 @@ export default function Application({ Component, pageProps, router }: AppProps) 
     <>
       <Head>
         <meta name="color-scheme" content="only light" />
-        <link rel="icon" type="image/png" sizes="64x64" href="/scope-icon.png?v=dc3080f723" />
+        <link rel="icon" type="image/png" sizes="64x64" href="/scope-icon.png?v=deaba403f2" />
       </Head>
       <PageMetadata route={router.pathname} gpu={pageProps.initialDetail} />
       {['/404', '/500', '/_error'].includes(router.pathname)

@@ -1,4 +1,4 @@
-<img src="apps/frontend/public/scope-wordmark.png" alt="SCOPE logo" width="185">
+<img src="docs/assets/scope-logo.png" alt="SCOPE cat logo" width="112" height="112">
 
 # SCOPE
 

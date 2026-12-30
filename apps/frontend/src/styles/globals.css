@@ -145,11 +145,6 @@ textarea {
   outline: 2px solid var(--accent);
 }
 
-.header-wordmark {
-  display: block;
-  width: 118px;
-  height: auto;
-}
 .login-layout,
 .workspace {
   min-height: 100dvh;
