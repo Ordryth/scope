@@ -19,7 +19,7 @@
     "@scope/db": "workspace:*",
     "@scope/storage": "workspace:*",
     "drizzle-orm": "^0.45.1",
-    "dockerode": "^4.0.9",
+    "dockerode": "^5.0.1",
     "ipaddr.js": "^2.2.0",
     "ioredis": "^5.8.0"
   },
