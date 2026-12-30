@@ -98,6 +98,8 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
       expect((await api('/cloud-connections/'+randomUUID()+'/runner-config')).statusCode).toBe(404);
       expect((await api(route+'/test','POST',{})).statusCode).toBe(409);
       expect((await api(poll,'POST',{...profile,region:'wrong'},runner)).statusCode).toBe(409);
+      expect((await api(poll,'POST',{...profile,ready:false},runner)).statusCode).toBe(200);
+      expect((await api(route+'/test','POST',{})).json().error.message).toMatch(/online.*provider check failed/);
       const body={connectionId:id,deploymentId:'dep_'+dep.id,input:{prompt:'hi'}};
       expect((await api('/jobs','POST',body)).statusCode).toBe(409);
       if(other) expect((await api(poll,'POST',profile,other)).statusCode).toBe(401);

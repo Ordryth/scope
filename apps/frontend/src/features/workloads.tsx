@@ -533,10 +533,10 @@ function Editor({ deployment, close }: { deployment?: Deployment; close: () => v
   const [name, setName] = useState(deployment?.name || ''),
     [image, setImage] = useState(deployment?.containerImage || ''),
     [gpu, setGpu] = useState(deployment?.gpuType || 'auto'),
+    [count, setCount] = useState(String(deployment?.gpuCount ?? 1)),
     [advanced, setAdvanced] = useState(
       JSON.stringify(
         {
-          gpuCount: deployment?.gpuCount ?? 1,
           timeoutSeconds: deployment?.timeoutSeconds ?? 300,
           minWorkers: deployment?.minWorkers ?? 0,
           maxWorkers: deployment?.maxWorkers ?? 10,
@@ -553,7 +553,7 @@ function Editor({ deployment, close }: { deployment?: Deployment; close: () => v
       const result = await request<Deployment>(
         '/deployments' + (deployment ? '/' + deployment.id : ''),
         deployment ? 'PATCH' : 'POST',
-        { ...JSON.parse(advanced), name, containerImage: image, gpuType: gpu },
+        { ...JSON.parse(advanced), name, containerImage: image, gpuType: gpu, gpuCount: Number(count) },
       );
       close();
       nav('/deployments/' + result.id);
@@ -570,7 +570,7 @@ function Editor({ deployment, close }: { deployment?: Deployment; close: () => v
           Container image
           <input
             required
-            placeholder="registry/image:tag"
+            placeholder="registry/model@sha256:…"
             value={image}
             onChange={(e) => setImage(e.target.value)}
           />
@@ -582,6 +582,10 @@ function Editor({ deployment, close }: { deployment?: Deployment; close: () => v
               <option key={v}>{v}</option>
             ))}
           </select>
+        </label>
+        <label>
+          GPUs per job
+          <input type="number" min="1" max="256" step="1" required value={count} onChange={e => setCount(e.target.value)} />
         </label>
         <details>
           <summary>Advanced configuration</summary>

@@ -53,7 +53,7 @@ function Setup({
   instructions?: string;
   close: () => void;
 }) {
-  const [paired, setPaired] = useState<string>();
+  const [paired, setPaired] = useState<{ id: string; file: Blob }>();
   const guide = guides[provider],
     [name, setName] = useState(''),
     [region, setRegion] = useState(''),
@@ -76,11 +76,9 @@ function Setup({
       }
       const created = await request<{ id: string; pairing?: unknown }>(connectionsPath, 'POST', payload);
       if (created.pairing) {
-        saveFile(
-          new Blob([JSON.stringify(created.pairing, null, 2)], { type: 'application/json' }),
-          'pairing.json',
-        );
-        setPaired(created.id);
+        const file = new Blob([JSON.stringify(created.pairing, null, 2)], { type: 'application/json' });
+        setPaired({ id: created.id, file });
+        saveFile(file, 'pairing.json');
       }
 
       await cache.invalidateQueries({ queryKey: [connectionsPath] });
@@ -100,7 +98,8 @@ function Setup({
           Download runner.json for {guide.name} in {region}. Fill in your pool, GPU price and approved image digest.
           Extract the runner archive and follow RUNNER.md to start it, then choose Test connection.
         </p>
-        <RunnerConfigDownload id={paired} />
+        <button type="button" onClick={() => saveFile(paired.file, 'pairing.json')}>Download pairing.json again</button>
+        <RunnerConfigDownload id={paired.id} />
         <a className="link" href={base + '/runner/source.tar.gz'} download>
           Download the SCOPE provider runner
         </a>

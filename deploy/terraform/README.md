@@ -12,7 +12,7 @@ Run from the repository root with PowerShell. Check that the account printed by 
 cd deploy/terraform
 aws sts get-caller-identity
 terraform init
-terraform plan -var-file=environments/dev.tfvars -out=dev.tfplan
+terraform plan "-var-file=environments/dev.tfvars" "-out=dev.tfplan"
 terraform apply dev.tfplan
 terraform output
 ```
@@ -21,7 +21,7 @@ Plain `terraform apply` uses the dev defaults in the default workspace. Keep usi
 
 ```powershell
 terraform workspace select -or-create prod
-terraform plan -var-file=environments/prod.tfvars -out=prod.tfplan
+terraform plan "-var-file=environments/prod.tfvars" "-out=prod.tfplan"
 terraform apply prod.tfplan
 ```
 
@@ -92,13 +92,13 @@ Current outputs expire after 30 days. S3 removes noncurrent versions after one a
 terraform fmt -check -recursive
 terraform validate
 terraform workspace select default
-terraform test -var-file=environments/dev.tfvars
+terraform test "-var-file=environments/dev.tfvars"
 terraform workspace select -or-create prod
-terraform test -var-file=environments/prod.tfvars
+terraform test "-var-file=environments/prod.tfvars"
 terraform workspace select default
 ```
 
-Tests use a mocked AWS provider. A live plan also checks account access and regional offerings. To remove dev resources, empty versioned buckets (including versions and delete markers) and the ECR repository, then run `terraform destroy -var-file=environments/dev.tfvars` in the default workspace. Production RDS enables deletion protection and takes a final snapshot when intentionally decommissioned.
+Tests use a mocked AWS provider. A live plan also checks account access and regional offerings. To remove dev resources, empty versioned buckets (including versions and delete markers) and the ECR repository, then run `terraform destroy "-var-file=environments/dev.tfvars"` in the default workspace. Production RDS enables deletion protection and takes a final snapshot when intentionally decommissioned.
 
 
 ### Additional GPU pools

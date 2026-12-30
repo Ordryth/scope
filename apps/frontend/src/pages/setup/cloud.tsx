@@ -28,7 +28,7 @@ const paired = [
     troubleshoot: 'If verification fails, check that Lambda offers that instance type in the configured region and the account has capacity. After a runner outage, check the provider console for remaining instances.',
   },
 ] as const;
-const plan = 'terraform -chdir=deploy/terraform plan -var-file=environments/dev.tfvars -out=dev.tfplan\nterraform -chdir=deploy/terraform apply dev.tfplan';
+const plan = 'terraform -chdir=deploy/terraform plan "-var-file=environments/dev.tfvars" "-out=dev.tfplan"\nterraform -chdir=deploy/terraform apply dev.tfplan';
 const publish = [
   '$launcher = terraform -chdir=deploy/terraform output -raw ecr_repository_url',
   '$config = terraform -chdir=deploy/terraform output -json aws_executor | ConvertFrom-Json',

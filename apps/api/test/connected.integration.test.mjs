@@ -112,7 +112,7 @@ describe.skipIf(!process.env.DATABASE_URL)('customer-funded admission', () => {
     const [other] = await db.db.insert(organizations).values({name:'Isolated tester'}).returning();
     const headers = async (orgId) => {
       const value = 'sk_test_' + randomUUID();
-      await db.db.insert(apiKeys).values({orgId,keyHash:createHash('sha256').update(value).digest('hex'),scopes:['jobs:read','deployments:write']});
+      await db.db.insert(apiKeys).values({orgId,keyHash:createHash('sha256').update(value).digest('hex'),scopes:['*']});
       return {authorization:'Bearer ' + value};
     };
     process.env.SCOPE_TRUSTED_PRINCIPAL = 'arn:aws:iam::111111111111:role/test';
@@ -121,6 +121,13 @@ describe.skipIf(!process.env.DATABASE_URL)('customer-funded admission', () => {
     try {
       const mine=await headers(org.id), theirs=await headers(other.id);
       const path='/v1/cloud-connections/'+conn.id;
+      const create=await app.inject({url:'/v1/cloud-connections',method:'POST',headers:mine,payload:{
+        provider:'aws',name:'AWS setup',region:conn.region,configuration:{roleArn:conn.roleArn},
+      }});
+      expect(create.statusCode).toBe(201);
+      const testPath='/v1/cloud-connections/'+create.json().id+'/test';
+      expect((await app.inject({url:testPath,method:'POST',headers:theirs,payload:{}})).statusCode).toBe(404);
+      expect((await app.inject({url:testPath,method:'POST',headers:mine,payload:{}})).json().status).toBe('verified');
       const check=path+'/image-approval?image='+encodeURIComponent(image);
       expect((await app.inject({url:check,headers:theirs})).statusCode).toBe(404);
       expect((await app.inject({url:check,headers:mine})).json()).toEqual({approved:true});

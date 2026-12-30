@@ -156,3 +156,21 @@ for (const [provider, name, region] of [
     await expect(page.getByRole('row').filter({hasText:record.name}).getByText('Download runner.json')).toBeVisible();
   });
 }
+
+test('sets GPU count when creating a deployment in the dashboard', async ({page}) => {
+  await session(page);
+  let count: number | undefined;
+  await page.route('**/v1/deployments', r=>{
+    if(r.request().method() === 'POST') {
+      count = r.request().postDataJSON().gpuCount;
+      return r.fulfill({status:201,json:{id:'dep_test'}});
+    }
+    return r.fulfill({json:{data:[],pageInfo:{hasMore:false,endCursor:null}}});
+  });
+  await page.goto('/deployments?create=1');
+  await page.getByLabel('Name',{exact:true}).fill('Parallel GPUs');
+  await page.getByLabel('Container image').fill('registry/model@sha256:'+'a'.repeat(64));
+  await page.getByLabel('GPUs per job').fill('2');
+  await page.getByRole('button',{name:'Save deployment'}).click();
+  await expect.poll(()=>count).toBe(2);
+});

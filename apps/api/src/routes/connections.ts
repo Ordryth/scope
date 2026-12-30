@@ -133,7 +133,8 @@ export function registerConnections(app: FastifyInstance, db: Database) {
   app.post('/cloud-connections/:id/test', admin, async (r) => {
     const c = await connection(db, r.orgId, validate(params, r.params).id);
     if (c.provider !== 'aws'){
-      if(!runnerOnline(c) || c.status !== 'verified')throw new ApiError('CONFLICT','Start your paired runner and wait for its first provider check.');
+      if (!runnerOnline(c)) throw new ApiError('CONFLICT', 'No recent heartbeat. Start the runner with this connection’s pairing.json and runner.json.');
+      if (c.status !== 'verified') throw new ApiError('CONFLICT', 'The runner is online but its provider check failed. Run the provider runner with --check to verify your pool and credentials.');
       return fields(c);
     }
     let failure: unknown;
