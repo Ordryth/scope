@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { rank } from '../dist/market/router.js';
-import { azurePrices, discoverGcp, gpuName, lambdaPublicOffers, lambdaPrices } from '../dist/market/feeds.js';
+import { azurePrices, coreweavePrices, discoverGcp, gpuName, lambdaPublicOffers, lambdaPrices } from '../dist/market/feeds.js';
 import { kubeJob, launch, observe, release } from '../dist/market/executors.js';
 import { hostScript } from '../dist/market/launcher.js';
 
@@ -232,4 +232,14 @@ test('published Lambda quotes use the advertised GPU count without claiming live
     <div role="tabpanel" aria-labelledby="size"><table><tr data-plan="NVIDIA A6000">
     <td data-label="VRAM/GPU">48 GB</td><td data-label="PRICE/GPU/HR*">$1.09</td></tr></table></div>`);
   expect(offers).toMatchObject([{gpu:'a6000', cards:4, vram:48, hourly:4360000, availability:'unknown'}]);
+});
+
+test('CoreWeave reads card count, memory and both node prices from the same product row', async () => {
+  vi.stubGlobal('fetch', async () => new globalThis.Response(`<div class="table-grid">
+    <div class="table-v2-cell"><span data-product="node-h100">NVIDIA H100</span></div>
+    <div class="table-v2-cell">8</div><div class="table-v2-cell">80</div>
+    <div class="instance-price"><span class="item-value">$24.50</span></div>
+    <div class="spot-price"><span class="item-value">$10.25</span></div></div>`));
+  const offers = await coreweavePrices(new Map([['node-h100', ['test-region']]]));
+  expect(offers).toMatchObject([{ gpu: 'h100', cards: 8, vram: 80, region: 'test-region', hourly: 24500000, spotHourly: 10250000 }]);
 });

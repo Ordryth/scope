@@ -24,7 +24,7 @@ export const runSpec = z.object({
     .optional(),
   org: z.string().uuid(),
   image: z.string().min(1),
-  env: z.record(z.string()),
+  env: z.record(z.string(), z.string()),
   timeout: z.number().int().positive(),
   gpu: z.string(),
   cards: z.number().int().positive(),

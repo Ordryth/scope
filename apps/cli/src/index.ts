@@ -2,6 +2,7 @@
 import { Command, Option } from 'commander';
 import password from '@inquirer/password';
 import { createInterface } from 'node:readline/promises';
+import { createRequire } from 'node:module';
 import { client, Api, type Identity, type Job } from './api.js';
 import { apiOrigin, originFor, readConfig, repositoryFor, repositoryPattern, saveConfig } from './config.js';
 import { initProject, project } from './project.js';
@@ -10,7 +11,7 @@ import { clean, input, logs, monthRange, run } from './jobs.js';
 
 const cli = new Command('scope')
   .description('Deploy containers and run GPU jobs with SCOPE')
-  .version('0.3.0')
+  .version(createRequire(import.meta.url)('../package.json').version)
   .showHelpAfterError()
   .showSuggestionAfterError();
 function identity(me: Identity) {

@@ -1,6 +1,6 @@
 {
   "name": "@scope/cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Command-line client for SCOPE GPU jobs",
   "license": "Apache-2.0",
   "repository": "github:Ordryth/scope",
@@ -24,6 +24,6 @@
     "@inquirer/password": "4.0.18",
     "commander": "13.1.0",
     "yaml": "^2.8.2",
-    "zod": "^3.25.76"
+    "zod": "4.6.6"
   }
 }

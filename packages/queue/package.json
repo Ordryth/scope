@@ -16,7 +16,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "bullmq": "^5.62.0",
+    "bullmq": "6.9.8",
+    "ioredis": "^5.8.0",
     "@scope/shared": "workspace:*"
   }
 }

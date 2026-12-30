@@ -183,7 +183,7 @@ describe.skipIf(!process.env.DATABASE_URL || !process.env.REDIS_URL)('PostgreSQL
 
   test('a committed submission survives failed Redis publication', async () => {
     const dep = (await request('POST','/deployments',{name:'Replay', containerImage:'test:1'})).json();
-    const unavailable = { redisVersion: '7', add: async () => { throw new Error('offline'); } };
+    const unavailable = { getBackend: () => ({ redisVersion: '7' }), add: async () => { throw new Error('offline'); } };
     const service = jobService(db, unavailable, () => {});
     const job = await service.submit(orgId, { deploymentId:dep.id, input:{}, priority:17, options:{mode:'balanced',allowSpot:true} });
     expect(job.status).toBe('pending');

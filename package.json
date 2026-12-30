@@ -6,7 +6,7 @@
   "repository": "github:Ordryth/scope",
   "packageManager": "pnpm@8.15.9",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "build": "turbo run build",
@@ -23,13 +23,19 @@
     "@eslint/js": "9.39.1",
     "@types/node": "^20.19.0",
     "eslint": "9.39.1",
-    "typescript-eslint": "8.48.0",
+    "typescript-eslint": "8.79.0",
     "typescript": "~5.9.3",
     "turbo": "^2.5.0",
     "dotenv-cli": "^8.0.0"
   },
   "pnpm": {
     "overrides": {
+      "@esbuild-kit/core-utils@3.3.2>esbuild": "0.25.12",
+      "fast-xml-parser@5.2.5": "5.12.2",
+      "@azure/msal-node@3.8.10>uuid": "11.1.1",
+      "dockerode@4.0.12>uuid": "11.1.1",
+      "gaxios@6.7.1>uuid": "11.1.1",
+      "teeny-request@9.0.0>uuid": "11.1.1",
       "light-my-request": "6.6.0",
       "@azure/core-paging": "1.6.2",
       "@azure/core-auth": "1.10.1",

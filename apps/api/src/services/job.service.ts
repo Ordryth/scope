@@ -36,7 +36,7 @@ async function get(db: Database, orgId: string, id: string) {
 
 /** Replay one durable queue change. Lock the job before its outbox row in every path. */
 async function synchronize(db: Database, queue: Queue, id: string) {
-  if (!queue.redisVersion) throw new Error('Waiting for initial Redis connection');
+  if (!queue.getBackend().redisVersion) throw new Error('Waiting for initial Redis connection');
   await db.transaction(async tx => {
     const [job] = await tx.select().from(jobs).where(eq(jobs.id, id)).for('update');
     const [entry] = await tx.select().from(queueOutbox).where(eq(queueOutbox.jobId, id));

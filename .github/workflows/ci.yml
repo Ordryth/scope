@@ -47,18 +47,27 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm db:migrate
-      - run: pnpm db:seed
+      - name: Seed a disposable dashboard workspace
+        run: |
+          key="sk_test_$(openssl rand -hex 24)"
+          echo "::add-mask::$key"
+          SCOPE_SEED_API_KEY="$key" pnpm db:seed
+          echo "DASHBOARD_TEST_KEY=$key" >> "$GITHUB_ENV"
       - run: pnpm test
       - run: pnpm --filter @scope/dashboard exec playwright install --with-deps chromium
-      - run: pnpm --filter @scope/dashboard test:e2e
-      - name: Exercise local Docker execution and retries
-        run: pnpm --filter @scope/worker test:docker
-      - name: Check API readiness
+      - name: Exercise the dashboard against the local API and queue
+        env:
+          API_URL: http://127.0.0.1:3000
+          SCOPE_API_BACKGROUND_TASKS: "false"
+          DASHBOARD_TEST_LOCAL_QUEUE: "1"
         run: |
           node apps/api/dist/index.js &
           api=$!
           trap 'kill "$api" 2>/dev/null || true' EXIT
           curl --retry 15 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:3000/ready
+          pnpm --filter @scope/dashboard test:e2e
+      - name: Exercise local Docker execution and retries
+        run: pnpm --filter @scope/worker test:docker
 
   macos:
     runs-on: macos-15

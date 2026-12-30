@@ -82,7 +82,7 @@ export const remotePool = z.discriminatedUnion('provider', [
     provider: z.literal('coreweave'),
     context: name,
     namespace: name,
-    nodeSelector: z.record(name).refine((v) => Object.keys(v).length > 0),
+    nodeSelector: z.record(z.string(), name).refine((v) => Object.keys(v).length > 0),
     uploaderImage: name,
     checkpointCredentialsSecret:name.optional(),
     imagePullSecret: name.optional(),

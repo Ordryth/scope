@@ -6,7 +6,7 @@ import {
   type _InstanceType,
 } from '@aws-sdk/client-ec2';
 import { GoogleAuth } from 'google-auth-library';
-import { load } from 'cheerio';
+import { parse } from 'node-html-parser';
 import type { gpuOffers } from '@scope/db';
 import { regionalSpotPrices } from '../services/aws-spot.js';
 import { gcpMachines, gcpMachineRegions } from './gcp-machines.js';
@@ -229,25 +229,19 @@ export function gpuName(s: string, vram?: number) {
 export async function coreweavePrices(regions: Map<string, string[]>) {
   const res = await fetch('https://www.coreweave.com/pricing', { signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error('CoreWeave pricing HTTP ' + res.status);
-  const $ = load(await res.text()),
-    rows: Offer[] = [];
-  for (const el of $('.table-grid').toArray()) {
-    const cells = $(el).children('.table-v2-cell');
-    const instance = cells.first().find('[data-product]').attr('data-product');
-    const vram = Number(cells.eq(2).text().trim()),
-      cards = Number.parseInt(cells.eq(1).text(), 10);
-    const gpu = gpuName(cells.first().text(), vram);
-    const price = (sel: string) =>
-      micros(
-        Number(
-          $(el)
-            .find(sel + ' .item-value')
-            .first()
-            .text()
-            .replace(/[$,]/g, ''),
-        ),
-      );
-    if (!instance || !gpu || !vram || !cards || !price('.instance-price')) continue;
+  const document = parse(await res.text());
+  const rows: Offer[] = [];
+  for (const el of document.querySelectorAll('.table-grid')) {
+    const [model, count, memory] = el.children.filter(cell => cell.classList.contains('table-v2-cell'));
+    if (!model || !count || !memory) continue;
+    const instance = model.querySelector('[data-product]')?.getAttribute('data-product');
+    const vram = Number(memory.textContent.trim());
+    const cards = Number.parseInt(count.textContent, 10);
+    const gpu = gpuName(model.textContent, vram);
+    const price = (selector: string) => micros(Number(el.querySelector(selector)?.textContent.replace(/[$,]/g, '')));
+    const onDemand = price('.instance-price .item-value');
+    if (!instance || !gpu || !vram || !cards || !onDemand) continue;
+    const spot = price('.spot-price .item-value');
     for (const region of regions.get(instance) ?? ['global'])
       rows.push(
         row(
@@ -256,8 +250,8 @@ export async function coreweavePrices(regions: Map<string, string[]>) {
           instance,
           gpu,
           cards,
-          price('.instance-price'),
-          price('.spot-price'),
+          onDemand,
+          spot,
           'CoreWeave published node pricing',
           'unknown',
           vram,
@@ -316,18 +310,17 @@ export async function lambdaPrices(pools: RemotePool[]) {
 }
 // Lambda publishes per-GPU rates. Store the full node rate to match regional feeds.
 export function lambdaPublicOffers(html: string): Offer[] {
-  const $ = load(html);
+  const document = parse(html);
+  const tabs = new Map(document.querySelectorAll('[role="tab"]').map(tab => [tab.id, tab.textContent.trim()]));
   const rows: Offer[] = [];
-  for (const el of $('tr[data-plan]').toArray()) {
-    const cells = $(el);
-    const vram = Number.parseInt(cells.find('[data-label="VRAM/GPU"]').text(), 10);
+  for (const el of document.querySelectorAll('tr[data-plan]')) {
+    const vram = Number.parseInt(el.querySelector('[data-label="VRAM/GPU"]')?.textContent ?? '', 10);
     if (!vram) continue;
-    const label = cells.closest('[role="tabpanel"]').attr('aria-labelledby');
-    const tab = label && $.root().find('[role="tab"]').toArray().find(t => $(t).attr('id') === label);
-    const count = tab && /^(\d+)x$/i.exec($(tab).text().trim());
-    const model = cells.attr('data-plan')!;
+    const label = el.closest('[role="tabpanel"]')?.getAttribute('aria-labelledby');
+    const count = label && /^(\d+)x$/i.exec(tabs.get(label) ?? '');
+    const model = el.getAttribute('data-plan')!;
     const gpu = gpuName(model, vram);
-    const rate = cells.find('[data-label^="PRICE/GPU/HR"]').text().trim();
+    const rate = el.querySelector('[data-label^="PRICE/GPU/HR"]')?.textContent.trim() ?? '';
     if (!gpu || !count || !/^\$[\d,.]+$/.test(rate)) continue;
     const cards = Number(count[1]);
     const hourly = micros(Number(rate.slice(1).replaceAll(',', '')) * cards);

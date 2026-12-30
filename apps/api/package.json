@@ -34,15 +34,15 @@
     "@scope/queue": "workspace:*",
     "@scope/shared": "workspace:*",
     "@scope/storage": "workspace:*",
-    "cheerio": "1.0.0",
+    "node-html-parser": "9.1.0",
     "drizzle-orm": "^0.45.1",
     "fastify": "^5.6.2",
     "google-auth-library": "9",
     "openid-client": "6",
-    "zod": "^3.25.76"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "tsx": "^4.20.0",
-    "vitest": "^3.2.6"
+    "vitest": "4.1.12"
   }
 }

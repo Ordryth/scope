@@ -13,7 +13,7 @@
     "test:docker": "turbo run build --filter=@scope/api --filter=@scope/worker && node smoke/local.mjs"
   },
   "dependencies": {
-    "bullmq": "^5.62.0",
+    "bullmq": "6.9.8",
     "@scope/queue": "workspace:*",
     "@scope/shared": "workspace:*",
     "@scope/db": "workspace:*",

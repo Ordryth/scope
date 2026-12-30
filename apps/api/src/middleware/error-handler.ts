@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { ApiError, errorStatus } from '@scope/shared';
 
-const envelope = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.record(z.unknown()) }) });
+const envelope = z.object({ error: z.object({ code: z.string(), message: z.string(), details: z.record(z.string(), z.unknown()) }) });
 
 /** Translate application, database constraint and HTTP parsing failures. */
 export function registerErrors(app: FastifyInstance) {

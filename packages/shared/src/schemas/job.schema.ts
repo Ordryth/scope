@@ -17,10 +17,10 @@ export const jobOptions = z.object({
   if (!o.allowSpot && (o.spotOnly || o.mode==='spot')) ctx.addIssue({code:'custom',message:'Spot execution requires allowSpot'});
   if (o.withinSeconds !== undefined && o.mode!=='batch') ctx.addIssue({code:'custom',message:'withinSeconds requires batch mode'});
 });
-export const estimateRequest = z.object({ connectionId:z.string().uuid().optional(), deploymentId: resourceId('dep'), input: z.record(z.unknown()), options: jobOptions.default({}) }).strict();
+export const estimateRequest = z.object({ connectionId:z.string().uuid().optional(), deploymentId: resourceId('dep'), input: z.record(z.string(), z.unknown()), options: jobOptions.prefault({}) }).strict();
 export const submitRequest = estimateRequest.extend({
   priority: z.number().int().min(1).max(100).default(10),
-  options: jobOptions.default({}), webhookUrl: httpUrl.optional(),
+  webhookUrl: httpUrl.optional(),
 });
 export const costResponse = z.object({
   spotPricePerHour:z.number().nullable().optional(), onDemandPricePerHour:z.number().nullable().optional(),

@@ -1,6 +1,6 @@
 # Run SCOPE locally
 
-This walkthrough starts the frontend, API, and worker and runs the included example on a CPU, from API submission to a downloadable result. You need Git, Node.js 20+, pnpm 8.15.9, and Docker Engine or Docker Desktop running Linux containers with Compose v2.20 or newer.
+This walkthrough starts the frontend, API, and worker and runs the included example on a CPU, from API submission to a downloadable result. You need Git, Node.js 20.19 or newer, pnpm 8.15.9, and Docker Engine or Docker Desktop running Linux containers with Compose v2.20 or newer.
 
 ## Start the services
 
@@ -8,7 +8,7 @@ Run the following in a new checkout. If you already have a local `.env`, keep it
 
 ```sh
 git clone https://github.com/Ordryth/scope.git
-cd SCOPE
+cd scope
 pnpm install --frozen-lockfile
 ```
 
@@ -74,7 +74,7 @@ if (!result.ok) throw Error(await result.text())
 await require('node:fs/promises').writeFile('scope-result.tar', Buffer.from(await result.arrayBuffer()))
 ```
 
-Enter `.exit` to leave Node. Run `tar -tf scope-result.tar` to see the archived output. The example's `result.json` contains three steps and a sum of six. Local usage records use simulated GPU pricing.
+Enter `.exit` to leave Node. Run `tar -tf scope-result.tar` to see the archived output. The example's `result.json` contains three steps and a sum of six. The local Docker job records zero compute cost.
 
 ## Development commands
 
