@@ -99,15 +99,16 @@ function normalizeGpuName(name: string) {
   return name.toLowerCase().replace(/[\s_-]+/g, '');
 }
 
-export function Market({ initialCatalog, initialDetail }: { initialCatalog?: GpuCatalog; initialDetail?: GpuDetail }) {
+export function Market({ initialCatalog, initialDetail, fetchedAt }: { initialCatalog?: GpuCatalog; initialDetail?: GpuDetail; fetchedAt?: number }) {
   const [view, setView] = useState<'prices' | 'hardware' | 'status'>('prices');
-  const hardware = useHardware();
-  const q = usePricing(),
-    id = useRouter().query.id as string | undefined;
-  const detail = useApi<GpuDetail>('/gpus/' + encodeURIComponent(id || ''), 120000, !!id, initialDetail);
+  const id = useRouter().query.id as string | undefined;
+  const pricesVisible = !id && view === 'prices';
+  const hardware = useHardware(!id && view === 'hardware');
+  const q = usePricing(pricesVisible);
+  const detail = useApi<GpuDetail>('/gpus/' + encodeURIComponent(id || ''), 120000, !!id, initialDetail, fetchedAt);
   const feeds = useApi<{
     providers: { provider: string; status: string; executionConfigured: boolean; gpus: string[] }[];
-  }>('/providers', 120000, !id);
+  }>('/providers', 120000, !id && view === 'status');
   const [search, setSearch] = useState(''),
     [cloud, setCloud] = useState(''),
     [vram, setVram] = useState(''),
@@ -119,7 +120,7 @@ export function Market({ initialCatalog, initialDetail }: { initialCatalog?: Gpu
   // Catalog capacities are whole GB. 7.5 GB and an 8 GB minimum match the same cards.
   if (vram) filters.set('vram', String(Math.ceil(Number(vram))));
   if (max) filters.set('maxPrice', max);
-  const catalog = useApi<GpuCatalog>('/gpus' + (filters.size ? '?' + filters : ''), 120000, !id, filters.size ? undefined : initialCatalog);
+  const catalog = useApi<GpuCatalog>('/gpus' + (filters.size ? '?' + filters : ''), 120000, pricesVisible, filters.size ? undefined : initialCatalog, fetchedAt);
   if (id)
     return (
       <>
@@ -155,7 +156,8 @@ export function Market({ initialCatalog, initialDetail }: { initialCatalog?: Gpu
         </Panel>
       </>
     );
-  const refreshing = q.isFetching || catalog.isFetching || feeds.isFetching || hardware.isFetching;
+  const visibleQueries = view === 'hardware' ? [hardware] : view === 'status' ? [feeds] : [q, catalog];
+  const refreshing = visibleQueries.some(query => query.isFetching);
   return (
     <div className="market-page">
       <header className="market-intro">
@@ -166,10 +168,7 @@ export function Market({ initialCatalog, initialDetail }: { initialCatalog?: Gpu
         <button
           disabled={refreshing}
           onClick={() => {
-            void q.refetch();
-            void catalog.refetch();
-            void feeds.refetch();
-            void hardware.refetch();
+            for (const query of visibleQueries) void query.refetch();
           }}
         >
           <RefreshCw size={15} className={refreshing ? 'spin' : ''} /> Refresh prices

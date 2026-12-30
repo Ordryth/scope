@@ -90,13 +90,13 @@ export async function submitJob(action: string, body: object): Promise<Job> {
   return submission;
 }
 
-export function useApi<T>(path: string, interval?: number, enabled = true, initialData?: T) {
+export function useApi<T>(path: string, interval?: number, enabled = true, initialData?: T, fetchedAt?: number) {
   return useQuery({
     queryKey: [path],
     queryFn: ({ signal }) => request<T>(path, 'GET', undefined, key(), signal),
     enabled,
     initialData,
-    initialDataUpdatedAt: 0,
+    ...(initialData && fetchedAt ? { initialDataUpdatedAt: fetchedAt, staleTime: interval } : {}),
     refetchInterval: interval,
   });
 }
@@ -254,7 +254,7 @@ export function useDeployments(match = '') {
     },
   });
 }
-export function useHardware() {
+export function useHardware(enabled = true) {
   return useApi<{
     deploymentTypes: string[];
     googleCloud: { model: string; series: string; vram: number | null }[];
@@ -264,9 +264,9 @@ export function useHardware() {
       source: string;
       models: { model: string; type: string; series: string; vram: number | null; unit: string }[];
     }[];
-  }>('/hardware');
+  }>('/hardware', undefined, enabled);
 }
-export function usePricing() {
+export function usePricing(enabled = true) {
   return useApi<{
     offers: Offer[];
     pricing: {
@@ -275,7 +275,7 @@ export function usePricing() {
       cloudRatePerHour: string;
       cloudRatePerSecond: string;
     }[];
-  }>('/pricing', 120000);
+  }>('/pricing', 120000, enabled);
 }
 export const terminal = (s: string) => ['failed', 'cancelled', 'completed'].includes(s);
 export const dollars = (v: string | number | null | undefined) =>

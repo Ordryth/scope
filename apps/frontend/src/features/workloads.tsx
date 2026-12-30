@@ -244,7 +244,10 @@ export function JobDetail() {
     const link = await request<{ url?: string; local?: boolean }>(path + '?link=1');
     if (link.url) {
       const target = new URL(link.url);
-      if (!['http:', 'https:'].includes(target.protocol)) throw Error('Unsupported download URL');
+      if (target.username || target.password || !['http:', 'https:'].includes(target.protocol))
+        throw Error('Unsupported download URL');
+      if (location.protocol === 'https:' && target.protocol !== 'https:')
+        throw Error('The provider must supply an HTTPS download URL.');
       const a = document.createElement('a');
       a.href = target.href;
       a.rel = 'noreferrer';

@@ -57,3 +57,36 @@ test('sitemap lists real public pages and private, missing and unavailable pages
     await expect(page.locator('link[rel=canonical]')).toHaveCount(0);
   }
 });
+
+test.describe('Marketplace hydration', () => {
+  test.use({ javaScriptEnabled: true });
+
+  test('reuses server-rendered GPU data and fetches only the active view', async ({ page }) => {
+    const calls: string[] = [];
+    await page.route('**/v1/**', route => {
+      const path = new URL(route.request().url()).pathname;
+      calls.push(path);
+      if (path === '/v1/me') return route.fulfill({ status: 401, json: {} });
+      if (path === '/v1/gpus/l4') return route.fulfill({ json: { ...gpu, providers: [], listings: [] } });
+      if (path === '/v1/pricing') return route.fulfill({ json: { offers: [], pricing: [] } });
+      return route.fulfill({ json: { providers: [] } });
+    });
+    await page.goto('/gpus/l4');
+    const refresh = page.getByRole('button', { name: 'Refresh prices' });
+    await expect(refresh).toBeEnabled();
+    await refresh.click();
+    await expect.poll(() => calls.filter(p => p === '/v1/gpus/l4').length).toBe(1);
+    expect(calls).not.toContain('/v1/pricing');
+    expect(calls).not.toContain('/v1/hardware');
+    await page.goto('/gpus');
+    await expect(page.getByRole('heading', { name: 'GPU comparison' })).toBeVisible();
+    await page.getByRole('button', { name: 'Provider status' }).click();
+    await expect(page.getByRole('columnheader', { name: 'Price feed' })).toBeVisible();
+    expect(calls).toContain('/v1/pricing');
+    expect(calls).toContain('/v1/providers');
+    expect(calls).not.toContain('/v1/gpus');
+    expect(calls).not.toContain('/v1/hardware');
+    await page.getByRole('button', { name: 'Hardware', exact: true }).click();
+    await expect.poll(() => calls.filter(p => p === '/v1/hardware').length).toBe(1);
+  });
+});

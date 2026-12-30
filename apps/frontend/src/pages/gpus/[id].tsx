@@ -7,7 +7,7 @@ export const getServerSideProps: GetServerSideProps = async ({ params, res }) =>
   try {
     const detail = await readGpuDetail(String(params?.id));
     if (!detail) return { notFound: true };
-    return { props: { initialDetail: detail } };
+    return { props: { initialDetail: detail, fetchedAt: Date.now() } };
   } catch {
     res.statusCode = 503;
     res.setHeader('Retry-After', '60');
