@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { ApiError, key, request } from './api';
+
+// Use Zod's interpreter so browser validation works with script-src 'self'.
+z.config({ jitless: true });
+
 export const providerNames = ['aws', 'azure', 'gcp', 'coreweave', 'lambda'] as const;
 export type Provider = (typeof providerNames)[number];
 type Field = { key: string; label: string; placeholder: string; pattern?: string };
