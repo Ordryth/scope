@@ -1,5 +1,5 @@
-import { pbkdf2Sync } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { apiKeyDigest } from './api-keys.js';
 import { createDatabase } from './client.js';
 import { apiKeys, gpuPrices, organizations } from './schema.js';
 
@@ -24,8 +24,7 @@ try {
       await tx.insert(gpuPrices).values(rate).onConflictDoUpdate({ target: gpuPrices.gpuType, set: rate });
     }
     if (key) {
-      // Indexed lookup for a randomly generated bearer token, shared with API authentication.
-      const keyHash = pbkdf2Sync(key, 'scope-seed-api-key', 310000, 32, 'sha256').toString('hex');
+      const keyHash = apiKeyDigest(key);
       const [existing] = await tx.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.keyHash, keyHash));
       if (!existing) {
         const [org] = await tx.insert(organizations).values({ name: 'Local development' }).returning();

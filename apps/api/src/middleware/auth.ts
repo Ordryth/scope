@@ -1,8 +1,7 @@
 import { sessionUser } from '../routes/identity.js';
-import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
-import { apiKeys, type Database } from '@scope/db';
+import { apiKeyDigest, apiKeys, type Database } from '@scope/db';
 import { ApiError } from '@scope/shared';
 
 declare module 'fastify' {
@@ -24,7 +23,7 @@ export function authorize(db: Database, scope: string | null, optional = false) 
     }
     const match = /^Bearer (sk_(?:live|test)_[A-Za-z0-9_-]{20,128})$/i.exec(header ?? '');
     if (!match?.[1]) throw new ApiError('UNAUTHORIZED', 'A valid API key is required');
-    const digest = createHash('sha256').update(match[1]).digest('hex');
+    const digest = apiKeyDigest(match[1]);
     const [key, duplicate] = await db.select().from(apiKeys).where(and(eq(apiKeys.keyHash, digest),
       or(isNull(apiKeys.expiresAt), gt(apiKeys.expiresAt, sql`now()`)))).limit(2);
     if (!key || duplicate) throw new ApiError('UNAUTHORIZED', 'Invalid or expired API key');
