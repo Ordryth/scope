@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "start": "node dist/index.js",
-    "dev": "turbo run build \"--filter=@scope/api^...\" && dotenv -e ../../.env -- tsx watch src/index.ts"
+    "dev": "turbo run build \"--filter=@scope/api^...\" && pnpm -w run package:runner && dotenv -e ../../.env -- tsx watch src/index.ts"
   },
   "dependencies": {
     "@aws-sdk/client-batch": "3.968.0",

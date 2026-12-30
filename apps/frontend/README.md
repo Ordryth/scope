@@ -15,7 +15,7 @@ The dashboard opens at http://127.0.0.1:5173 and proxies `/v1` to the API at `ht
 
 The public marketplace opens without credentials. **Continue with email** opens hosted SCOPE. Use the seeded key for local API or CLI calls. In a hosted workspace, Settings lets administrators issue and revoke scoped CLI keys.
 
-For a second HTTP API process alongside a running SCOPE installation, build the backend and run the following from the backend directory. Point the dashboard's `.env.development.local` at `API_URL=http://127.0.0.1:3001`. The primary process continues scheduling jobs, so use the same backend revision for both processes when deploying.
+For a second HTTP API process alongside a running SCOPE installation, run `pnpm build` and the following commands from the repository root. Point the dashboard's `.env.development.local` at `API_URL=http://127.0.0.1:3001`. The primary process continues scheduling jobs, so use the same backend revision for both processes when deploying.
 
 ```powershell
 $env:API_PORT = '3001'
@@ -24,7 +24,7 @@ $env:SCOPE_API_BACKGROUND_TASKS = 'false'
 node --env-file=.env apps/api/dist/index.js
 ```
 
-Run the companion SCOPE API revision with `/v1/usage/analytics`, `/v1/keys`, job search filters and authenticated output links. The dashboard reflects the current tenant and the inventory reported by its API. Missing GPU quotes appear as dashes. The calculator compares cloud prices per GPU-hour. Jobs and usage display recorded platform charges.
+Run the companion SCOPE API revision with `/v1/usage/analytics`, `/v1/keys`, job search filters and authenticated output links. The dashboard reflects the current tenant and the inventory reported by its API. Missing GPU quotes appear as dashes. The calculator compares cloud prices per GPU-hour. Jobs and usage display estimated provider compute costs. SCOPE charges no platform fee.
 
 ## Deploy to Vercel
 

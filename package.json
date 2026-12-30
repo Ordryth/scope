@@ -9,7 +9,8 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "build": "turbo run build",
+    "build": "turbo run build && pnpm run package:runner",
+    "package:runner": "node apps/api/scripts/package-runner.mjs",
     "dev": "turbo run dev",
     "lint": "eslint .",
     "typecheck": "turbo run typecheck",

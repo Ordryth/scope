@@ -7,7 +7,10 @@ export default function Home({ signedIn }: { signedIn: boolean }) {
   if (process.env.NEXT_PUBLIC_AUTH_MODE === 'session' && signedIn) return <Redirect href="/overview" />;
   return (
     <section className="home-intro" aria-labelledby="home-title">
-      <img src={brand.logo} alt={brand.name} width={185} height={44} />
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcSet="/scope-logo.png" />
+        <img src="/cat-logo-animated.svg" alt={brand.name} width={108} height={68} />
+      </picture>
       <h1 id="home-title">Find a GPU for your next job.</h1>
       <p>
         SCOPE is free. Compare GPU prices and run a container in your own cloud account.

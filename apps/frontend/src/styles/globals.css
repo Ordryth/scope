@@ -153,7 +153,6 @@ textarea {
   display: grid;
   grid-template-rows: auto 1fr auto;
 }
-.login-foot,
 .tabs,
 .content {
   width: 100%;
@@ -177,8 +176,7 @@ textarea {
   min-height: 60px;
   padding-inline: 16px;
 }
-.login-layout > header,
-.login-foot {
+.login-layout > header {
   justify-content: space-between;
 }
 .login-layout > header a,
@@ -257,9 +255,11 @@ label {
   font-size: 13px;
 }
 .login-foot {
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 19px 16px;
   color: var(--muted);
   font-size: 12px;
-  padding-block: 19px;
 }
 .console-header {
   background: var(--surface);

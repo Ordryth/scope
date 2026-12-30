@@ -23,10 +23,14 @@ const fields = (c: Connection) => ({
   testedAt: c.testedAt,
 });
 export function registerConnections(app: FastifyInstance, db: Database) {
+  app.get('/runner/source.tar.gz', async (_request, reply) => {
+    const archive = new URL('../../dist/provider-runner.tar.gz', import.meta.url);
+    return reply
+      .header('Content-Disposition', 'attachment; filename="scope-provider-runner.tar.gz"')
+      .type('application/gzip')
+      .send(createReadStream(archive));
+  });
   if (!process.env.SCOPE_TRUSTED_PRINCIPAL) return;
-  app.get('/runner/source.tar.gz',async (_request,reply)=>reply
-    .header('Content-Disposition','attachment; filename="scope-provider-runner.tar.gz"')
-    .type('application/gzip').send(createReadStream(new URL('../provider-runner.tar.gz',import.meta.url))));
   registerRunnerProtocol(app,db);
   const admin = { onRequest: authorize(db, '*') },
     read = { onRequest: authorize(db, 'jobs:read') };

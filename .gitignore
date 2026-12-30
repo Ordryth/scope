@@ -12,6 +12,8 @@ coverage/
 /outputs/
 /scope-result.tar
 /scope.yaml
+pairing.json
+runner.json
 
 .terraform/
 terraform.tfstate.d/

@@ -89,6 +89,6 @@ Enter `.exit` to leave Node. Run `tar -tf scope-result.tar` to see the archived 
 
 Stop the API and worker with Ctrl+C, then run `docker compose down`. Compose keeps the database and Redis volumes between runs. To inspect the development database, open [Adminer](http://localhost:8080), select PostgreSQL, and use server `postgres` and the database credentials from `.env.example`.
 
-If a port is occupied, set `POSTGRES_PORT`, `REDIS_PORT`, or `ADMINER_PORT` in `.env`. Update `DATABASE_URL` or `REDIS_URL` to match. To bind the Compose services only to localhost, set `COMPOSE_BIND_IP=127.0.0.1`. The API bind address is configured separately by `API_HOST`.
+PostgreSQL, Redis, Adminer, and the API bind to `127.0.0.1` by default. If a port is occupied, set `POSTGRES_PORT`, `REDIS_PORT`, or `ADMINER_PORT` in `.env` and update `DATABASE_URL` or `REDIS_URL` to match. For a shared development host, set `COMPOSE_BIND_IP` to the intended interface and restrict access to trusted clients. Set the API interface separately with `API_HOST`.
 
 For route scopes, pagination, usage, and worker behavior, see the [local runtime reference](local-runtime.md).

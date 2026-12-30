@@ -10,13 +10,13 @@ Open an issue to discuss substantial design changes. For a code change, create a
 
 ## Check your changes
 
-Run these from the repository root with the local services running:
+Run these from the repository root with a migrated, disposable PostgreSQL database and Redis instance. Point `DATABASE_URL` and `REDIS_URL` in your local `.env` at those services. The last command loads both URLs so the integration tests run.
 
 ```sh
 pnpm lint
 pnpm typecheck
 pnpm build
-pnpm test
+pnpm exec dotenv -e .env -- pnpm test
 ```
 
 For dashboard interactions, run `pnpm --filter @scope/dashboard test:e2e`. For changes to Docker job execution, run `pnpm --filter @scope/worker test:docker`. The [frontend guide](apps/frontend/README.md) lists browser setup and test credentials.
