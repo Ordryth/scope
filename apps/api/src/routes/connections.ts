@@ -23,7 +23,7 @@ const fields = (c: Connection) => ({
   testedAt: c.testedAt,
 });
 export function registerConnections(app: FastifyInstance, db: Database) {
-  app.get('/runner/source.tar.gz', async (_request, reply) => {
+  app.get('/runner/source.tar.gz', { config: { rateLimit: { max: 12 } } }, async (_request, reply) => {
     const archive = new URL('../../dist/provider-runner.tar.gz', import.meta.url);
     return reply
       .header('Content-Disposition', 'attachment; filename="scope-provider-runner.tar.gz"')
@@ -64,7 +64,10 @@ export function registerConnections(app: FastifyInstance, db: Database) {
       },
     };
   });
-  app.get('/cloud-connections/:id/runner-config', read, async (r, reply) => {
+  app.get('/cloud-connections/:id/runner-config', {
+    config: { rateLimit: { max: 30 } },
+    preHandler: authorize(db, 'jobs:read'),
+  }, async (r, reply) => {
     const c = await connection(db, r.orgId, validate(params, r.params).id);
     if (c.provider === 'aws') throw new ApiError('CONFLICT', 'AWS uses the customer Terraform stack and IAM role.');
     const file = new URL('../../../../deploy/marketplace/pools.example.json', import.meta.url);

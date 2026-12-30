@@ -51,7 +51,7 @@ export function registerIdentity(app: FastifyInstance, db: Database) {
       client = undefined;
       throw err;
     }));
-  app.get('/auth/login', async (r, reply) => {
+  app.get('/auth/login', { config: { rateLimit: { max: 30 } } }, async (r, reply) => {
     const returnTo = z.object({ returnTo: z.string().max(2048).default('/') }).parse(r.query).returnTo;
     const dest = new URL(returnTo, origin);
     if (!returnTo.startsWith('/') || dest.origin !== origin.origin || dest.pathname.startsWith('/v1/'))
@@ -81,7 +81,7 @@ export function registerIdentity(app: FastifyInstance, db: Database) {
       });
     return reply.header('Set-Cookie', cookie(flowName, state, 600)).redirect(url.href);
   });
-  app.get('/auth/callback', async (r, reply) => {
+  app.get('/auth/callback', { config: { rateLimit: { max: 30 } } }, async (r, reply) => {
     const state = readCookie(r, flowName);
     const url = new URL(callback);
     url.search = new URL(r.url, origin).search;
