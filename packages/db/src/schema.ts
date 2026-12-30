@@ -36,7 +36,7 @@ export const users = pgTable('users', {
   check('users_role', sql`${t.role} in ('owner', 'admin', 'member')`),
 ]);
 
-/** API credentials stored by prefix and SHA-256 digest. */
+/** API credentials with an indexed token digest or a versioned local seed verifier. */
 export const apiKeys = pgTable('api_keys', {
   id: id(),
   userId: uuid('user_id'),
@@ -55,6 +55,11 @@ export const apiKeys = pgTable('api_keys', {
 export const loginFlows = pgTable('login_flows', {
   state: text('state').primaryKey(), verifier: text('verifier').notNull(), nonce: text('nonce').notNull(),
   returnTo: text('return_to').notNull(), expiresAt: time('expires_at').notNull(),
+});
+/** Local bootstrap requests awaiting an authenticated lookup in a pre-existing key index. */
+export const localSeedEnrollments = pgTable('local_seed_enrollments', {
+  verifier: text('verifier').primaryKey(),
+  candidateIds: uuid('candidate_ids').array().notNull(),
 });
 export const browserSessions = pgTable('browser_sessions', {
   digest: text('digest').primaryKey(), userId: uuid('user_id').notNull().references(() => users.id),

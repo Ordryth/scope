@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { seedDevelopmentKey } from './seed-keys.js';
 import { createDatabase } from './client.js';
-import { apiKeys, gpuPrices, organizations } from './schema.js';
+import { gpuPrices } from './schema.js';
 
 const rates = [
   { gpuType: 'l4', displayName: 'NVIDIA L4 24GB', vramGb: 24, hourlyCents: 70 },
@@ -23,14 +22,6 @@ try {
     for (const rate of rates) {
       await tx.insert(gpuPrices).values(rate).onConflictDoUpdate({ target: gpuPrices.gpuType, set: rate });
     }
-    if (key) {
-      // Indexed lookup for a randomly generated bearer token, shared with API authentication.
-      const keyHash = createHash('sha256').update(key).digest('hex');
-      const [existing] = await tx.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.keyHash, keyHash));
-      if (!existing) {
-        const [org] = await tx.insert(organizations).values({ name: 'Local development' }).returning();
-        await tx.insert(apiKeys).values({ orgId: org!.id, name: 'Local development', keyPrefix: 'sk_test_', keyHash, scopes: ['*'] });
-      }
-    }
+    if (key) await seedDevelopmentKey(tx, key);
   });
 } finally { await database.close(); }

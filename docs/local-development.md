@@ -12,7 +12,9 @@ cd scope
 pnpm install --frozen-lockfile
 ```
 
-Copy the development configuration and generate a key for this terminal.
+Copy the development configuration and generate a key for this terminal. The seeder stores a salted PBKDF2 verifier for this local credential. If you already have a development key, reuse it when seeding. Your next authenticated local request upgrades its record and keeps the same workspace and permissions.
+
+If another administrator revokes a candidate key between seeding and first sign-in, the API rejects an unrecognized credential. Run `pnpm db:seed` again with the key you want to provision.
 
 **macOS or Linux**
 
