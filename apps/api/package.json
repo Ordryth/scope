@@ -14,7 +14,7 @@
   "dependencies": {
     "@aws-sdk/client-batch": "3.968.0",
     "@aws-sdk/client-cloudwatch-logs": "3.968.0",
-    "@aws-sdk/client-ec2": "3.968.0",
+    "@aws-sdk/client-ec2": "3.1197.0",
     "@aws-sdk/client-ecs": "3.968.0",
     "@aws-sdk/client-pricing": "3.968.0",
     "@aws-sdk/client-s3": "3.968.0",
