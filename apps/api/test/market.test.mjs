@@ -39,15 +39,43 @@ afterEach(() => {
 });
 
 describe('regional marketplace', () => {
+  const sku = (description, usageUnit, usd, region = 'us-central1', usageType = 'OnDemand') => ({
+    description, category: { usageType }, serviceRegions: [region],
+    pricingInfo: [{ pricingExpression: { usageUnit, tieredRates: [{ unitPrice: {
+      units: String(Math.floor(usd)), nanos: Math.round((usd % 1) * 1e9),
+    } }] } }],
+  });
   test('GCP only publishes complete regional Linux node tariffs', () => {
-    const sku = (description, usageUnit, nanos) => ({description, category:{usageType:'OnDemand'}, serviceRegions:['west'],
-      pricingInfo:[{pricingExpression:{usageUnit,tieredRates:[{unitPrice:{nanos}}]}}]});
-    const cpu=sku('G2 Instance Core running in Americas','h',100000000);
-    const ram=sku('G2 Instance Ram running in Americas','GiBy.h',20000000);
-    const gpu=sku('Nvidia L4 GPU attached to VMs running in Americas','h',450000000);
-    expect(discoverGcp([gpu],['west'])).toEqual([]);
-    expect(discoverGcp([cpu,ram,gpu],['east'])).toEqual([]);
-    expect(discoverGcp([cpu,ram,gpu],['west'])).toMatchObject([{instanceType:'g2-standard-4',hourly:1170000,spotHourly:null}]);
+    const cpu = sku('G2 Instance Core running in Americas', 'h', 0.1);
+    const ram = sku('G2 Instance Ram running in Americas', 'GiBy.h', 0.02);
+    const gpu = sku('Nvidia L4 GPU attached to VMs running in Americas', 'h', 0.45);
+    expect(discoverGcp([gpu], ['us-central1'])).toEqual([]);
+    expect(discoverGcp([cpu, ram, gpu], ['us-east1'])).toEqual([]);
+    expect(discoverGcp([cpu, ram, gpu], ['us-central1'])).toMatchObject([{ instanceType: 'g2-standard-4', hourly: 1170000, spotHourly: null }]);
+  });
+  test('A2 Ultra includes mandatory SSD and ignores reserved and DWS rates', () => {
+    const parts = [
+      sku('A2 Instance Core running in Americas', 'h', 0.031611),
+      sku('A2 Instance Ram running in Americas', 'GiBy.h', 0.004237),
+      sku('Nvidia Tesla A100 80GB GPU running in Americas', 'h', 3.92808),
+      sku('Reserved Nvidia Tesla A100 80GB GPU running in Americas', 'h', 0),
+      sku('Nvidia Tesla A100 80GB GPU attached to DWS Defined Duration VMs running in Americas', 'h', 2.2154376),
+    ];
+    expect(discoverGcp(parts, ['us-central1'])).toEqual([]);
+    parts.push(sku('SSD backed Local Storage', 'GiBy.mo', 0.08));
+    expect(discoverGcp(parts, ['us-central1'])).toMatchObject([{ gpu: 'a100-80gb', hourly: 5068798 }]);
+    parts.push(sku('Nvidia Tesla A100 80GB GPU running in Iowa', 'h', 4.5));
+    expect(discoverGcp(parts, ['us-central1'])).toEqual([]);
+  });
+  test('A4 bills eight Spot slices only in regions that list the machine', () => {
+    const parts = [
+      sku('A4 Nvidia B200 (1 gpu slice) running in Americas', 'h', 16.11),
+      sku('Spot Preemptible A4 Nvidia B200 (1 gpu slice) running in Americas', 'h', 5.7221),
+      sku('Spot Preemptible A4 Nvidia B200 (1 gpu slice) running in Zurich', 'h', 5, 'europe-west6', 'Preemptible'),
+    ];
+    expect(discoverGcp(parts, ['us-central1', 'europe-west6'])).toMatchObject([
+      { region: 'us-central1', gpu: 'b200', cards: 8, hourly: null, spotHourly: 45776800, availability: 'unknown' },
+    ]);
   });
   test('Lambda submits cloud-init, rediscovers the named VM and releases the allocated ID',async () => {
     vi.stubEnv('LAMBDA_API_KEY','fixture');

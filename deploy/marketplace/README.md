@@ -60,6 +60,8 @@ Set `SCOPE_MARKET_CONFIG_FILE` to an absolute JSON path. Restart the API after c
 {"awsRegions":["us-east-1"],"azureRegions":["eastus"],"gcpRegions":["us-central1"],"pools":[]}
 ```
 
+Omit `gcpRegions` to compare prices across the Google Cloud regions listed for each supported machine series. SCOPE matches regional Billing Catalog rates to a complete VM, including mandatory local SSD, and displays the cost per GPU. H200 and B200 have Spot quotes where Google publishes them. GB200, GB300 and VR200 use reservations or commitments. Execution requires a configured pool. [Google Cloud consumption options](https://docs.cloud.google.com/compute/docs/accelerator-optimized-machines) · [GPU locations](https://docs.cloud.google.com/compute/docs/gpus/gpu-regions-zones)
+
 Replace the example pool identifiers, node selectors, cold-start estimates and registry names with values from your accounts. Each pool must be able to pull the deployment's image. For private Artifact Registry or ACR images, authenticate Docker and use `scope deploy --repository <full-image-repository>`. A private ECR deployment requires ECR pull access on every pool intended to run it. [Pool configuration examples](pools.example.json)
 
 | Provider | Configuration |

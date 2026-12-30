@@ -1,7 +1,7 @@
 import { preferences, tabStorage } from '../lib/browser-storage';
 import { Suspense, useEffect, useState } from 'react';
-import type { ComponentType } from 'react';
-import { QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 
@@ -30,6 +30,7 @@ import {
   type Identity,
 } from '../lib/api';
 import { brand } from '../lib/brand';
+import { isPublicPage } from '../lib/seo';
 import { FindPage } from './find-page';
 
 const nav = [
@@ -65,7 +66,7 @@ function Login() {
   const returnTo = location.pathname === '/login' ? '/overview' : location.pathname + location.search;
   const loginUrl = hostedSession
     ? '/v1/auth/login?returnTo=' + encodeURIComponent(returnTo)
-    : 'https://rolmbxrzt3.execute-api.us-east-1.amazonaws.com/v1/auth/login?returnTo=%2Foverview';
+    : brand.hostedUrl + '/v1/auth/login?returnTo=%2Foverview';
   return (
     <div className="login-layout">
       <header>
@@ -99,8 +100,10 @@ function Login() {
   );
 }
 type ScreenProps = { me?: Identity; signedIn: boolean };
-function App({ Screen }: { Screen: ComponentType<ScreenProps> }) {
-  const [token, setToken] = useState(key),
+type DashboardProps = { children: (props: ScreenProps) => ReactNode };
+function App({ children }: DashboardProps) {
+  const [token, setToken] = useState(''),
+    [mounted, setMounted] = useState(false),
     [open, setOpen] = useState(false);
   const router = useRouter();
   const pathname = router.asPath.split(/[?#]/)[0];
@@ -116,6 +119,8 @@ function App({ Screen }: { Screen: ComponentType<ScreenProps> }) {
     setToken('');
   };
   useEffect(() => {
+    setToken(key());
+    setMounted(true);
     const end = () => logout();
     const sync = (event: StorageEvent) => {
       if (hostedSession && event.key === 'scope.session.logout') logout();
@@ -132,10 +137,9 @@ function App({ Screen }: { Screen: ComponentType<ScreenProps> }) {
   }, []);
   useEffect(() => {
     setOpen(false);
-    document.title = (pathname.split('/')[1] || 'Home') + ' · ' + brand.name;
   }, [pathname]);
-  const publicPage =
-    ['/', '/gpus', '/pricing', '/start'].includes(pathname) || pathname.startsWith('/gpus/');
+  const publicPage = isPublicPage(router.pathname) || router.pathname === '/gpus/[id]';
+  if (!publicPage && !mounted) return <main className="content" role="status">Opening your workspace…</main>;
   if (hostedSession && !publicPage && !signedOut) {
     if (me.isPending)
       return (
@@ -262,16 +266,17 @@ function App({ Screen }: { Screen: ComponentType<ScreenProps> }) {
           </div>
         )}
         <Suspense fallback={<div className="skeleton" aria-label="Loading page" />}>
-          <Screen me={me.data} signedIn={signedIn} />
+          {children({ me: me.data, signedIn })}
         </Suspense>
       </main>
     </div>
   );
 }
-export default function Dashboard({ Screen }: { Screen: ComponentType<ScreenProps> }) {
+export default function Dashboard({ children }: DashboardProps) {
+  const [client] = useState(() => typeof window === 'undefined' ? new QueryClient() : cache);
   return (
-    <QueryClientProvider client={cache}>
-      <App Screen={Screen} />
+    <QueryClientProvider client={client}>
+      <App>{children}</App>
     </QueryClientProvider>
   );
 }

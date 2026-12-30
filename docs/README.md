@@ -2,6 +2,9 @@
 
 | Goal | Guide |
 | --- | --- |
+| Try the hosted GPU comparison and cost calculator | [Marketplace](https://scope.imagica.co.in/gpus) and [pricing](https://scope.imagica.co.in/pricing) |
+| Find the code for a change | [Applications](../apps/README.md), [packages](../packages/README.md), and [deployment](../deploy/README.md) |
+| Build a container that accepts job input and writes output | [Checkpointed sum example](../examples/checkpointed-job/README.md) |
 | Find the dashboard workflow for a backend feature | [Backend features in the dashboard](dashboard-coverage.md) |
 | Start the dashboard, seed a key, and run your first local job | [Local development](local-development.md) |
 | Look up API scopes, retries, output handling, or billing | [Local runtime](local-runtime.md) |

@@ -10,7 +10,7 @@ export const hostedSession = process.env.NEXT_PUBLIC_AUTH_MODE === 'session';
 const direct =
   !hostedSession && process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_API_URL;
 export const base = direct ? new URL(direct).origin + '/v1' : '/v1';
-export const tokenStore = 'compute.console.key:' + new URL(base, location.origin).origin;
+export const tokenStore = typeof window === 'undefined' ? '' : 'compute.console.key:' + new URL(base, window.location.origin).origin;
 // Move existing self-hosted logins out of persistent browser storage.
 const legacyKey = preferences.getItem(tokenStore);
 if (legacyKey && !hostedSession && !tabStorage.getItem(tokenStore))
@@ -58,11 +58,13 @@ export async function request<T>(
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
-export function useApi<T>(path: string, interval?: number, enabled = true) {
+export function useApi<T>(path: string, interval?: number, enabled = true, initialData?: T) {
   return useQuery({
     queryKey: [path],
     queryFn: ({ signal }) => request<T>(path, 'GET', undefined, key(), signal),
     enabled,
+    initialData,
+    initialDataUpdatedAt: 0,
     refetchInterval: interval,
   });
 }
@@ -170,6 +172,24 @@ export type Offer = {
   updatedAt: string;
   stale: boolean;
   configured: boolean;
+};
+type BestQuote = { provider: string; region: string; price: number } | null;
+export type GpuCatalog = {
+  gpus: {
+    type: string;
+    name: string;
+    vram: number | null;
+    bestPrice: BestQuote;
+    bestSpotPrice: BestQuote;
+    purchaseNote?: { text: string; source: string };
+  }[];
+};
+export type GpuDetail = {
+  type: string;
+  name: string;
+  vram: number | null;
+  providers: Offer[];
+  listings: { provider: string; source: string }[];
 };
 export const providers = ['aws', 'gcp', 'azure', 'coreweave', 'lambda'];
 export const labels: Record<string, string> = {

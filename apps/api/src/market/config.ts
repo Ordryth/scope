@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { gpuType } from '@scope/shared';
+import { gcpQuoteRegions } from './gcp-machines.js';
 import type { AwsProvider } from '../services/aws-provider.js';
 
 export const gpuMemory: Record<string, number> = {
@@ -95,7 +96,7 @@ export const remotePool = z.discriminatedUnion('provider', [
 ]);
 const schema = z
   .object({
-    gcpRegions: z.array(name).default(['us-central1']),
+    gcpRegions: z.array(name).default(gcpQuoteRegions),
     awsRegions: z.array(name).default([]),
     azureRegions: z.array(name).default(['eastus']),
     pools: z.array(remotePool).default([]),

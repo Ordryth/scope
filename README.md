@@ -4,7 +4,7 @@
 
 SCOPE runs containerized GPU jobs in your own cloud account. Bring a container image, choose a GPU, and submit a job from the dashboard, CLI, or REST API. SCOPE tracks the run, makes its output downloadable, and records GPU time and cost.
 
-[Open the dashboard](https://rolmbxrzt3.execute-api.us-east-1.amazonaws.com/) · [Run locally](docs/local-development.md) · [Explore the source](apps/README.md) · [Contribute](CONTRIBUTING.md)
+[GPU marketplace](https://scope.imagica.co.in/gpus) · [Open the dashboard](https://scope.imagica.co.in/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md)
 
 ## Start developing
 
@@ -16,7 +16,7 @@ From the repository root, start the frontend, API, and worker together:
 pnpm dev
 ```
 
-Open the [local dashboard](http://127.0.0.1:5173) and sign in with your development key. Check the [API readiness endpoint](http://127.0.0.1:3000/ready) for database and queue connectivity. If the API is already running, use `pnpm dev:dashboard` to start the frontend.
+Open the [local dashboard](http://127.0.0.1:5173) to browse GPUs. Use the seeded development key for the local CLI or API walkthrough. The hosted dashboard uses email sign-in. Check the [API readiness endpoint](http://127.0.0.1:3000/ready) for database and queue connectivity. If the API is already running, use `pnpm dev:dashboard` to start the frontend.
 
 ## Repository layout
 
@@ -26,10 +26,10 @@ Open the [local dashboard](http://127.0.0.1:5173) and sign in with your developm
 | [apps/api](apps/api) | Fastify backend, REST routes, cloud connections, and scheduling |
 | [apps/worker](apps/worker) | Job execution, container outputs, and webhook delivery |
 | [apps/cli](apps/cli) | The `scope` command-line client |
-| [packages](packages) | Shared job logic, database schema, queue, storage, and API contracts |
-| [deploy](deploy) | Docker Compose, Terraform, and provider runner setup |
-| [examples](examples) | Runnable workloads with their deployment manifests |
-| [docs](docs) | Local setup and runtime reference |
+| [packages](packages/README.md) | Shared job logic, database schema, queue, storage, and API contracts |
+| [deploy](deploy/README.md) | Local services, hosted control plane, and provider infrastructure |
+| [examples/checkpointed-job](examples/checkpointed-job/README.md) | Runnable container workload and deployment manifest |
+| [docs](docs/README.md) | Setup, workflows, and runtime reference |
 
 ## Run a job in your cloud
 

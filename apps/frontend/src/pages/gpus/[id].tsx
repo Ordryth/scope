@@ -1,4 +1,16 @@
-import dynamic from 'next/dynamic';
-export default dynamic(() => import('../../features/marketplace').then((module) => module.Market), {
-  ssr: false,
-});
+import type { GetServerSideProps } from 'next';
+import { readGpuDetail } from '../../server/public-catalog';
+
+export { Market as default } from '../../features/marketplace';
+
+export const getServerSideProps: GetServerSideProps = async ({ params, res }) => {
+  try {
+    const detail = await readGpuDetail(String(params?.id));
+    if (!detail) return { notFound: true };
+    return { props: { initialDetail: detail } };
+  } catch {
+    res.statusCode = 503;
+    res.setHeader('Retry-After', '60');
+    return { props: {} };
+  }
+};

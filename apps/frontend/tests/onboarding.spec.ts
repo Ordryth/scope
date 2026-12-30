@@ -19,6 +19,21 @@ test('marketplace search matches spaced model names and fractional VRAM minimums
   await page.getByRole('button', { name: 'Hardware', exact: true }).click();
   await expect(page.getByRole('link', { name: 'A100', exact: true })).toBeVisible();
 });
+test('Google Cloud distinguishes Spot quotes from reservation-only hardware', async ({ page }) => {
+  await page.route('**/v1/gpus{,?*}', route => route.fulfill({ json: { gpus: [
+    { type: 'b200', name: 'NVIDIA B200', vram: 180, bestPrice: null,
+      bestSpotPrice: { provider: 'gcp', region: 'us-central1', price: 5.72 } },
+    { type: 'gb200', name: 'NVIDIA GB200', vram: 186, bestPrice: null, bestSpotPrice: null,
+      purchaseNote: { text: 'Reservation or commitment required', source: 'https://docs.cloud.google.com/compute/docs/accelerator-optimized-machines' } },
+  ] } }));
+  await page.route('**/v1/pricing', route => route.fulfill({ json: { offers: [] } }));
+  await page.goto('/gpus');
+  await page.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('gcp');
+  await expect(page.getByRole('link', { name: 'Reservation or commitment required' })).toBeVisible();
+  await page.getByRole('button', { name: 'View Spot quote' }).click();
+  await expect(page.getByRole('combobox', { name: 'Purchase model' })).toHaveValue('spotPrice');
+  await expect(page.getByRole('row').filter({ hasText: 'B200' }).filter({ hasText: 'us-central1' })).toContainText('$5.72');
+});
 test('the homepage opens when browser storage is blocked', async ({ page }) => {
   await page.addInitScript(() => {
     for (const name of ['localStorage', 'sessionStorage']) {

@@ -29,6 +29,8 @@ import {
   usePricing,
   useHardware,
   type Identity,
+  type GpuCatalog,
+  type GpuDetail,
   type Offer,
 } from '../lib/api';
 import { brand } from '../lib/brand';
@@ -76,7 +78,7 @@ function Rates({ rows }: { rows: Offer[] }) {
               <td>{r.stale ? 'Stale quote' : r.availability}</td>
               <td>{r.stale ? 'Stale quote' : r.spotAvailability}</td>
               <td>{r.configured ? 'Configured' : 'Compare prices only'}</td>
-              <td>{date(r.updatedAt)}</td>
+              <td><time dateTime={r.updatedAt}>{r.updatedAt.slice(0, 16).replace('T', ' ')} UTC</time></td>
             </tr>
           ))}
         </tbody>
@@ -98,16 +100,12 @@ function normalizeGpuName(name: string) {
   return name.toLowerCase().replace(/[\s_-]+/g, '');
 }
 
-export function Market() {
+export function Market({ initialCatalog, initialDetail }: { initialCatalog?: GpuCatalog; initialDetail?: GpuDetail }) {
   const [view, setView] = useState<'prices' | 'hardware' | 'status'>('prices');
   const hardware = useHardware();
   const q = usePricing(),
     id = useRouter().query.id as string | undefined;
-  const detail = useApi<{
-    name: string;
-    providers: Offer[];
-    listings: { provider: string; source: string }[];
-  }>('/gpus/' + encodeURIComponent(id || ''), 120000, !!id);
+  const detail = useApi<GpuDetail>('/gpus/' + encodeURIComponent(id || ''), 120000, !!id, initialDetail);
   const feeds = useApi<{
     providers: { provider: string; status: string; executionConfigured: boolean; gpus: string[] }[];
   }>('/providers', 120000, !id);
@@ -122,16 +120,7 @@ export function Market() {
   // Catalog capacities are whole GB. 7.5 GB and an 8 GB minimum match the same cards.
   if (vram) filters.set('vram', String(Math.ceil(Number(vram))));
   if (max) filters.set('maxPrice', max);
-  type Best = { provider: string; region: string; price: number } | null;
-  const catalog = useApi<{
-    gpus: {
-      type: string;
-      name: string;
-      vram: number | null;
-      bestPrice: Best;
-      bestSpotPrice: Best;
-    }[];
-  }>('/gpus' + (filters.size ? '?' + filters : ''), 120000, !id);
+  const catalog = useApi<GpuCatalog>('/gpus' + (filters.size ? '?' + filters : ''), 120000, !id, filters.size ? undefined : initialCatalog);
   if (id)
     return (
       <>
@@ -141,7 +130,7 @@ export function Market() {
         </Link>
         <Head
           title={id.toUpperCase()}
-          sub="Regional quotes per GPU in US dollars."
+          sub={detail.data?.vram ? `${detail.data.vram} GB of GPU memory. Compare regional quotes in US dollars per GPU-hour.` : 'Compare regional quotes in US dollars per GPU-hour.'}
           actions={
             <button onClick={() => detail.refetch()} disabled={detail.isFetching}>
               Refresh prices
@@ -173,7 +162,7 @@ export function Market() {
       <header className="market-intro">
         <div>
           <h1>GPU marketplace</h1>
-          <p>Compare GPU prices and hardware across cloud providers.</p>
+          <p>Compare GPU memory, spot prices, and on-demand rates across AWS, Google Cloud, Azure, CoreWeave, and Lambda.</p>
         </div>
         <button
           disabled={refreshing}
@@ -371,126 +360,127 @@ export function Market() {
       )}
       {view === 'prices' && (
         <State q={catalog}>
-          {({ gpus }) => (
-            <State q={q}>
-              {({ offers: all }) => {
-                const models = gpus
-                  .filter(
-                    (g) =>
-                      normalizeGpuName(g.type + ' ' + g.name).includes(term) &&
-                      (!max || (mode === 'price' ? g.bestPrice : g.bestSpotPrice) !== null),
-                  )
-                  .sort((a, b) => {
-                    const field = mode === 'price' ? 'bestPrice' : 'bestSpotPrice';
-                    return Number(!!b[field]) - Number(!!a[field]) || a.type.localeCompare(b.type);
-                  });
-                const rows = all.filter(
-                  (r) =>
-                    (!vram || r.vram >= +vram) && (!max || (r[mode] !== null && r[mode]! <= +max)),
-                );
-                const latest = all
-                  .map((r) => r.updatedAt)
-                  .sort()
-                  .at(-1);
-                return (
-                  <>
-                    <Panel
-                      title="GPU comparison"
-                      action={<small>{models.length} models · USD / GPU-hour</small>}
-                    >
-                      {models.length ? (
-                        <div className="table-scroll">
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>GPU type</th>
-                                <th>VRAM</th>
-                                <th>Lowest regional quote</th>
-                                {(cloud ? [cloud] : providers).map((p) => (
-                                  <th key={p}>{provider(p)}</th>
+          {({ gpus }) => {
+            const all = q.data?.offers ?? [];
+            const models = gpus
+              .filter(
+                (g) =>
+                  normalizeGpuName(g.type + ' ' + g.name).includes(term) &&
+                  (!max || (mode === 'price' ? g.bestPrice : g.bestSpotPrice) !== null),
+              )
+              .sort((a, b) => {
+                const field = mode === 'price' ? 'bestPrice' : 'bestSpotPrice';
+                return Number(!!b[field]) - Number(!!a[field]) || a.type.localeCompare(b.type);
+              });
+            const rows = all.filter(
+              (r) =>
+                (!vram || r.vram >= +vram) && (!max || (r[mode] !== null && r[mode]! <= +max)),
+            );
+            const latest = all
+              .map((r) => r.updatedAt)
+              .sort()
+              .at(-1);
+            return (
+              <>
+                <Panel
+                  title="GPU comparison"
+                  action={<small>{models.length} models · USD / GPU-hour</small>}
+                >
+                  {models.length ? (
+                    <div className="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>GPU type</th>
+                            <th>VRAM</th>
+                            <th>Lowest regional quote</th>
+                            {(!cloud ? providers : []).map((p) => (
+                              <th key={p}>{provider(p)}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {models.map((model) => {
+                            const t = model.type;
+                            const best =
+                              mode === 'price' ? model.bestPrice : model.bestSpotPrice;
+                            const group = rows.filter((r) => r.type === t);
+                            const vals = (!cloud ? providers : []).map((p) =>
+                              Math.min(
+                                ...group
+                                  .filter(
+                                    (r) =>
+                                      r.provider === p &&
+                                      !r.stale &&
+                                      r[mode] != null &&
+                                      (mode === 'price'
+                                        ? r.availability
+                                        : r.spotAvailability) !== 'unavailable',
+                                  )
+                                  .map((r) => r[mode]!),
+                              ),
+                            );
+                            return (
+                              <tr key={t}>
+                                <td>
+                                  <Link className="gpu-name link" href={'/gpus/' + t}>
+                                    <Cpu size={16} />
+                                    {t.toUpperCase()}
+                                    <ArrowUpRight size={12} />
+                                  </Link>
+                                </td>
+                                <td>{model.vram == null ? 'Varies' : model.vram + ' GB'}</td>
+                                <td>
+                                  {best ? (
+                                    <span className="market-quote">
+                                      <strong>{dollars(best.price)}</strong>
+                                      <small>
+                                        {labels[best.provider] || best.provider} · {best.region}
+                                      </small>
+                                    </span>
+                                  ) : model.purchaseNote ? (
+                                    <a className="link" href={model.purchaseNote.source} target="_blank" rel="noreferrer">
+                                      {model.purchaseNote.text} <ArrowUpRight size={12} />
+                                    </a>
+                                  ) : (mode === 'price' ? model.bestSpotPrice : model.bestPrice) ? (
+                                    <button onClick={() => setMode(mode === 'price' ? 'spotPrice' : 'price')}>
+                                      {mode === 'price' ? 'View Spot quote' : 'View on-demand quote'}
+                                    </button>
+                                  ) : (
+                                    <span className="market-unquoted">No current regional quote</span>
+                                  )}
+                                </td>
+                                {vals.map((v, i) => (
+                                  <td key={i}>
+                                    {Number.isFinite(v) ? (
+                                      <span
+                                        className={v === Math.min(...vals) ? 'cheapest' : ''}
+                                      >
+                                        {dollars(v)}
+                                      </span>
+                                    ) : (
+                                      (q.isPending ? '…' : '—')
+                                    )}
+                                  </td>
                                 ))}
                               </tr>
-                            </thead>
-                            <tbody>
-                              {models.map((model) => {
-                                const t = model.type;
-                                const best =
-                                  mode === 'price' ? model.bestPrice : model.bestSpotPrice;
-                                const group = rows.filter((r) => r.type === t);
-                                const vals = (cloud ? [cloud] : providers).map((p) =>
-                                  Math.min(
-                                    ...group
-                                      .filter(
-                                        (r) =>
-                                          r.provider === p &&
-                                          !r.stale &&
-                                          r[mode] != null &&
-                                          (mode === 'price'
-                                            ? r.availability
-                                            : r.spotAvailability) !== 'unavailable',
-                                      )
-                                      .map((r) => r[mode]!),
-                                  ),
-                                );
-                                return (
-                                  <tr key={t}>
-                                    <td>
-                                      <Link className="gpu-name link" href={'/gpus/' + t}>
-                                        <Cpu size={16} />
-                                        {t.toUpperCase()}
-                                        <ArrowUpRight size={12} />
-                                      </Link>
-                                    </td>
-                                    <td>{model.vram == null ? 'Varies' : model.vram + ' GB'}</td>
-                                    <td>
-                                      {best ? (
-                                        <span className="market-quote">
-                                          <strong>{dollars(best.price)}</strong>
-                                          <small>
-                                            {labels[best.provider] || best.provider} · {best.region}
-                                          </small>
-                                        </span>
-                                      ) : (
-                                        <span
-                                          className="market-unquoted"
-                                          aria-label="No current quote"
-                                        >
-                                          —
-                                        </span>
-                                      )}
-                                    </td>
-                                    {vals.map((v, i) => (
-                                      <td key={i}>
-                                        {Number.isFinite(v) ? (
-                                          <span
-                                            className={v === Math.min(...vals) ? 'cheapest' : ''}
-                                          >
-                                            {dollars(v)}
-                                          </span>
-                                        ) : (
-                                          '—'
-                                        )}
-                                      </td>
-                                    ))}
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      ) : (
-                        <Empty>No matching GPUs. Try another search or adjust the filters.</Empty>
-                      )}
-                    </Panel>
-                    <p className="footnote">
-                      Lowest current quote per provider. Updated {latest ? date(latest) : '—'} ·
-                      Refreshes every 2 minutes.
-                    </p>
-                  </>
-                );
-              }}
-            </State>
-          )}
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <Empty>No matching GPUs. Try another search or adjust the filters.</Empty>
+                  )}
+                </Panel>
+                <p className="footnote">
+                  {q.isError ? 'Regional prices could not be loaded. Use Refresh prices to retry.' :
+                    latest ? `Lowest current quote per provider. Updated ${date(latest)} · Refreshes every 2 minutes.` :
+                    'Regional prices refresh every 2 minutes.'}
+                </p>
+              </>
+            );
+          }}
         </State>
       )}
     </div>
@@ -504,7 +494,7 @@ export function Pricing() {
     <>
       <Head
         title="Pricing"
-        sub="Estimate compute costs using current provider quotes."
+        sub="Choose a GPU and a runtime in seconds to compare estimated spot and on-demand compute costs. Regional quotes are in US dollars per GPU-hour."
         actions={refresh(q)}
       />
       <State q={q}>

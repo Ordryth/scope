@@ -5,6 +5,10 @@ variable "subnets" { type = list(string) }
 variable "api_sg" { type = string }
 variable "alerts" { type = string }
 variable "images" { type = object({ api = string, dashboard = string }) }
+variable "gcp_billing_secret" {
+  type    = object({ arn = string, json_key = optional(string), kms_key_arn = optional(string) })
+  default = null
+}
 locals {
   name       = "${var.name}-web"
   task_trust = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }] })
@@ -98,7 +102,10 @@ resource "aws_apigatewayv2_integration" "web" {
   connection_id          = aws_apigatewayv2_vpc_link.web.id
   integration_uri        = aws_lb_listener.web.arn
   payload_format_version = "1.0"
-  request_parameters     = { "overwrite:path" = "$request.path" }
+  request_parameters = merge(
+    { "overwrite:path" = "$request.path" },
+    local.custom_primary ? { "overwrite:header.x-scope-entry-domain" = "$context.domainName" } : {}
+  )
 }
 resource "aws_apigatewayv2_route" "web" {
   api_id    = aws_apigatewayv2_api.web.id
@@ -129,8 +136,11 @@ resource "aws_cognito_user_pool_client" "web" {
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_scopes                 = ["openid", "email"]
-  callback_urls                        = ["${aws_apigatewayv2_api.web.api_endpoint}/v1/auth/callback"]
-  prevent_user_existence_errors        = "ENABLED"
+  callback_urls = concat(
+    ["${aws_apigatewayv2_api.web.api_endpoint}/v1/auth/callback"],
+    [for domain in aws_apigatewayv2_domain_name.dashboard : "https://${domain.domain_name}/v1/auth/callback"]
+  )
+  prevent_user_existence_errors = "ENABLED"
 }
 resource "aws_elasticache_subnet_group" "web" {
   name       = local.name
@@ -174,6 +184,23 @@ resource "aws_iam_role_policy" "password" {
   role   = aws_iam_role.execution.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_db_instance.web.master_user_secret[0].secret_arn }] })
 }
+resource "aws_iam_role_policy" "gcp_pricing" {
+  count = var.gcp_billing_secret == null ? 0 : 1
+  name  = "gcp-billing-catalog"
+  role  = aws_iam_role.execution.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat([{
+      Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = var.gcp_billing_secret.arn
+      }], var.gcp_billing_secret.kms_key_arn == null ? [] : [{
+      Effect = "Allow", Action = "kms:Decrypt", Resource = var.gcp_billing_secret.kms_key_arn
+      Condition = { StringEquals = {
+        "kms:ViaService"                  = "secretsmanager.${var.region}.amazonaws.com"
+        "kms:EncryptionContext:SecretARN" = var.gcp_billing_secret.arn
+      } }
+    }])
+  })
+}
 resource "aws_iam_role" "api" {
   name               = "${local.name}-api"
   assume_role_policy = local.task_trust
@@ -192,8 +219,8 @@ resource "aws_cloudwatch_log_group" "web" {
 locals {
   env = {
     API_HOST                = "0.0.0.0", API_PORT = "3001", PGHOST = aws_db_instance.web.address,
-    SCOPE_PUBLIC_ORIGIN     = aws_apigatewayv2_api.web.api_endpoint,
-    SCOPE_API_BASE_URL      = aws_apigatewayv2_api.web.api_endpoint,
+    SCOPE_PUBLIC_ORIGIN     = local.public_origin,
+    SCOPE_API_BASE_URL      = local.public_origin,
     SCOPE_TRUSTED_PRINCIPAL = aws_iam_role.api.arn,
     SCOPE_OIDC_CLIENT_ID    = aws_cognito_user_pool_client.web.id,
     SCOPE_OIDC_ISSUER       = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.users.id}",
@@ -215,7 +242,15 @@ resource "aws_ecs_task_definition" "web" {
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.api.arn
   container_definitions = jsonencode([
-    merge(local.backend, { name = "api", command = ["node", "packages/db/hosted.mjs", "api"], portMappings = [{ containerPort = 3001 }] }),
+    merge(local.backend, {
+      name         = "api"
+      command      = ["node", "packages/db/hosted.mjs", "api"]
+      portMappings = [{ containerPort = 3001 }]
+      secrets = concat(local.backend.secrets, var.gcp_billing_secret == null ? [] : [{
+        name      = "SCOPE_GCP_BILLING_KEY"
+        valueFrom = var.gcp_billing_secret.json_key == null ? var.gcp_billing_secret.arn : "${var.gcp_billing_secret.arn}:${var.gcp_billing_secret.json_key}::"
+      }])
+    }),
     merge(local.backend, { name = "webhooks", command = ["node", "packages/db/hosted.mjs", "webhooks"] }),
     { name = "dashboard", essential = true, image = var.images.dashboard, portMappings = [{ containerPort = 3000 }], environment = [{ name = "API_URL", value = "http://127.0.0.1:3001" }], logConfiguration = local.logs }
   ])
@@ -242,7 +277,7 @@ resource "aws_ecs_service" "web" {
     container_name   = "dashboard"
     container_port   = 3000
   }
-  depends_on = [aws_lb_listener.web, aws_iam_role_policy.password, aws_iam_role_policy_attachment.execution]
+  depends_on = [aws_lb_listener.web, aws_iam_role_policy.password, aws_iam_role_policy.gcp_pricing, aws_iam_role_policy_attachment.execution]
 }
 resource "aws_cloudwatch_metric_alarm" "unhealthy" {
   alarm_name          = "${local.name}-unavailable"
@@ -257,5 +292,5 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy" {
   treat_missing_data  = "breaching"
   alarm_actions       = [var.alerts]
 }
-output "url" { value = aws_apigatewayv2_api.web.api_endpoint }
+output "url" { value = local.public_origin }
 output "principal" { value = aws_iam_role.api.arn }

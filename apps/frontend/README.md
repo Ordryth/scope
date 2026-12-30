@@ -13,7 +13,7 @@ pnpm dev
 
 The dashboard opens at http://127.0.0.1:5173 and proxies `/v1` to the API at `http://127.0.0.1:3000`. If your API is already running, use `pnpm dev:dashboard`. To use a different API, set `API_URL` in `apps/frontend/.env.development.local`. To use a different dashboard port, run `pnpm --filter @scope/dashboard dev --port 5174`. Set `BROWSER=none` for a terminal-only server.
 
-Enter the same key you use with the CLI. Login validates it using `GET /v1/me`. The dashboard keeps the key in session storage for the current tab and clears it on sign-out. Settings can issue and revoke read or operator keys when you are signed in with a wildcard administrator key. Newly issued secrets appear once. Job notifications are a per-browser preference.
+The public marketplace opens without credentials. **Continue with email** opens hosted SCOPE. Use the seeded key for local API or CLI calls. In a hosted workspace, Settings lets administrators issue and revoke scoped CLI keys.
 
 For a second HTTP API process alongside a running SCOPE installation, build the backend and run the following from the backend directory. Point the dashboard's `.env.development.local` at `API_URL=http://127.0.0.1:3001`. The primary process continues scheduling jobs, so use the same backend revision for both processes when deploying.
 
@@ -33,6 +33,12 @@ Run the companion SCOPE API revision with `/v1/usage/analytics`, `/v1/keys`, job
 3. Deploy and open a GPU detail link. By default, email sign-in opens the public hosted SCOPE workspace. For email sign-in to your own deployment, configure the API contract below, set `NEXT_PUBLIC_AUTH_MODE=session`, and redeploy. Verify access by opening a private page.
 
 To preview the production build locally, set `API_URL` in `.env.local`, then run `pnpm build` and `pnpm start`.
+
+## Public search and link previews
+
+Set `NEXT_PUBLIC_SITE_URL` to the installation’s HTTPS origin **when building the public release**. For the hosted SCOPE site, use `https://scope.imagica.co.in`. Leave it unset for local and preview builds. Rebuild when changing the primary domain.
+
+The homepage, marketplace, pricing calculator, and known GPU detail pages have canonical URLs and social previews. The server reads anonymous catalog data from `API_URL` so GPU links and specifications appear in HTML. Workspace and login pages carry `noindex`. Public builds advertise the catalog sitemap at `/robots.txt`. After verifying domain ownership in a search engine’s webmaster tools, submit `/sitemap.xml` there.
 
 ### Hosted identity contract
 
@@ -72,8 +78,9 @@ Open a deployment, choose **Run job**, and expand **Scheduling, budget and webho
 | `src/features/` | Marketplace, workload management, usage, cloud connections and CLI setup |
 | `src/components/` | Dashboard shell, navigation and shared interface components |
 | `src/lib/` | API client, shared data types, branding and URL helpers |
+| `src/server/` | Server-only access to the public GPU catalog |
 | `src/styles/` | Global styles and responsive layouts |
-| `public/` | Logos, favicon and homepage animation |
+| `public/` | Logos, favicon, and search and social preview assets |
 | `tests/` | Playwright browser tests |
 
 Run `pnpm build` to type-check and build the application. Run `pnpm test:e2e` for browser checks. Playwright starts the dashboard and a separate hosted-session instance. Install Chromium with `pnpm exec playwright install chromium` or set `CHROMIUM_PATH` to an existing Chrome executable. The public marketplace test needs no credentials. Set `DASHBOARD_TEST_URL` and `DASHBOARD_TEST_KEY` for a disposable workspace to exercise authenticated pages and key management. Set `DASHBOARD_TEST_LOCAL_QUEUE=1` only with an isolated local queue to test job submission, cancellation and re-run.

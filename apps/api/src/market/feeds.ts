@@ -9,6 +9,7 @@ import {
 import { GoogleAuth } from 'google-auth-library';
 import { load } from 'cheerio';
 import type { gpuOffers } from '@scope/db';
+import { gcpMachines, gcpMachineRegions } from './gcp-machines.js';
 import { publishedHardware } from './hardware-data.js';
 import { gpuMemory, type RemotePool } from './config.js';
 
@@ -362,128 +363,86 @@ interface BillingSku {
   category: { usageType: string };
   serviceRegions: string[];
   pricingInfo: {
-    effectiveTime: string;
     pricingExpression: {
       usageUnit: string;
       tieredRates: { unitPrice: { units?: string; nanos?: number } }[];
     };
   }[];
 }
-const gcpShapes = [
-  {
-    instance: 'n1-standard-4+nvidia-tesla-t4',
-    gpu: 't4',
-    cards: 1,
-    cpu: 4,
-    ram: 15,
-    family: 'N1',
-    chip: /\bT4\b/i,
-  },
-  { instance: 'n1-standard-4+nvidia-tesla-p4', gpu: 'p4', cards: 1, cpu: 4, ram: 15, family: 'N1', chip: /\bP4\b/i },
-  { instance: 'n1-standard-4+nvidia-tesla-v100', gpu: 'v100-16gb', cards: 1, cpu: 4, ram: 15, family: 'N1', chip: /\bV100\b/i },
-  { instance: 'a4-highgpu-8g', gpu: 'b200', cards: 8, cpu: 224, ram: 3968, family: 'A4', chip: /\bB200\b/i },
-  { instance: 'a4x-highgpu-4g', gpu: 'gb200', cards: 4, cpu: 140, ram: 884, family: 'A4X', chip: /\bGB200\b/i },
-  { instance: 'g2-standard-4', gpu: 'l4', cards: 1, cpu: 4, ram: 16, family: 'G2', chip: /\bL4\b/i },
-  {
-    instance: 'a2-highgpu-1g',
-    gpu: 'a100-40gb',
-    cards: 1,
-    cpu: 12,
-    ram: 85,
-    family: 'A2',
-    chip: /\bA100\b(?!.*80\s?GB)/i,
-  },
-  {
-    instance: 'a2-ultragpu-1g',
-    gpu: 'a100-80gb',
-    cards: 1,
-    cpu: 12,
-    ram: 170,
-    family: 'A2',
-    chip: /A100.*80\s?GB/i,
-  },
-  {
-    instance: 'a3-highgpu-8g',
-    gpu: 'h100',
-    cards: 8,
-    cpu: 208,
-    ram: 1872,
-    family: 'A3',
-    chip: /\bH100\b/i,
-  },
-  {
-    instance: 'a3-ultragpu-8g',
-    gpu: 'h200',
-    cards: 8,
-    cpu: 224,
-    ram: 2952,
-    family: 'A3 Ultra',
-    chip: /\bH200\b/i,
-  },
-];
-// Price only unambiguous hourly SKUs. A GPU-only tariff omits CPU and RAM.
-export function discoverGcp(skus: BillingSku[], regions: string[]) {
-  const rows: Offer[] = [];
-  for (const region of regions)
-    for (const shape of gcpShapes) {
-      const total = (spot: boolean) => {
-        const regional = skus.filter(
-          (s) =>
-            s.serviceRegions.includes(region) &&
-            (spot
-              ? ['Preemptible', 'Spot'].includes(s.category.usageType)
-              : s.category.usageType === 'OnDemand'),
-        );
-        const family = shape.family === 'N1' ? '(N1|Predefined)' : shape.family;
-        const cpu = new RegExp(family + ' (?:Predefined )?Instance Core', 'i');
-        const ram = new RegExp(family + ' (?:Predefined )?Instance Ram', 'i');
-        function unit(filter: (s: string) => boolean, unit: string) {
-          const rates = regional
-            .filter(
-              (s) =>
-                filter(s.description) &&
-                !/commit|premium|sole.tenan|custom|virtual workstation|reservation fee/i.test(s.description),
-            )
-            .flatMap((s) => {
-              const e = s.pricingInfo.at(-1)?.pricingExpression;
-              if (e?.usageUnit !== unit || e.tieredRates.length !== 1) return [];
-              const r = e.tieredRates[0]!.unitPrice;
-              return [Number(r.units ?? 0) + (r.nanos ?? 0) / 1e9];
-            });
-          return rates.length && new Set(rates).size === 1 ? rates[0]! : NaN;
-        }
-        return micros(
-          shape.cpu * unit((s) => cpu.test(s), 'h') +
-            shape.ram * unit((s) => ram.test(s), 'GiBy.h') +
-            shape.cards * unit((s) => shape.chip.test(s) && /GPU/i.test(s), 'h'),
-        );
-      };
-      const hourly = total(false),
-        spot = total(true);
-      if (hourly || spot)
-        rows.push(
-          row('gcp', region, shape.instance, shape.gpu, shape.cards, hourly, spot, 'Google Cloud Billing'),
-        );
+const componentNames = new Set(gcpMachines.flatMap(m => m.components.map(([name]) => name)));
+
+// Match the whole product. Reservations, DWS and other accelerator variants
+// can carry the same usageType as an ordinary VM.
+function billingProduct(description: string) {
+  return description
+    .replace(/ (?:running )?in .+$/i, '')
+    .replace(/^Spot Preemptible /i, '')
+    .replace(/ attached to (?:Spot Preemptible )?VMs$/i, '');
+}
+
+export function discoverGcp(skus: Iterable<BillingSku>, regions: string[]) {
+  const rates = new Map<string, number>();
+  for (const sku of skus) {
+    const name = billingProduct(sku.description);
+    if (!componentNames.has(name) || !['Spot', 'Preemptible', 'OnDemand'].includes(sku.category.usageType)) continue;
+    // Some explicitly named Spot slices are classified as OnDemand by the Billing API.
+    const spot = sku.category.usageType !== 'OnDemand' || /\bSpot Preemptible\b/i.test(sku.description);
+    const expression = sku.pricingInfo.at(-1)?.pricingExpression;
+    if (expression?.tieredRates.length !== 1) continue;
+    const price = expression.tieredRates[0]!.unitPrice;
+    const rate = Number(price.units ?? 0) + (price.nanos ?? 0) / 1e9;
+    for (const region of sku.serviceRegions) {
+      const key = [region, spot, name, expression.usageUnit].join('/');
+      const previous = rates.get(key);
+      rates.set(key, previous === undefined || previous === rate ? rate : NaN);
     }
+  }
+
+  const rows: Offer[] = [];
+  const allowed = new Set(regions);
+  for (const machine of gcpMachines) {
+    for (const region of gcpMachineRegions[machine.series]) {
+      if (!allowed.has(region)) continue;
+      function total(spot: boolean) {
+        let usd = 0;
+        for (const [name, unit, quantity] of machine.components) {
+          const rate = rates.get([region, spot, name, unit].join('/'));
+          if (rate === undefined || !Number.isFinite(rate) || rate < 0) return null;
+          usd += quantity * rate;
+        }
+        return micros(usd);
+      }
+      const hourly = machine.spotOnly ? null : total(false);
+      const spotHourly = total(true);
+      if (hourly || spotHourly)
+        rows.push(row('gcp', region, machine.instance, machine.gpu, machine.cards, hourly, spotHourly, 'Google Cloud Billing'));
+    }
+  }
   return rows;
 }
 export async function gcpPrices(pools: Extract<RemotePool, { provider: 'gcp' }>[], regions: string[]) {
   const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform.read-only'] });
   const key = process.env.SCOPE_GCP_BILLING_KEY;
+  const poolSkus = new Set(pools.flatMap(p => [...p.skuComponents, ...p.spotComponents].map(part => part.sku)));
   const skus = new Map<string, BillingSku>();
   let token = '';
   do {
-    const query = new URLSearchParams({ currencyCode: 'USD', pageSize: '5000', pageToken: token });
+    const query = new URLSearchParams({
+      currencyCode: 'USD', pageSize: '5000', pageToken: token,
+      fields: 'nextPageToken,skus(skuId,description,category/usageType,serviceRegions,pricingInfo(pricingExpression(usageUnit,tieredRates(unitPrice))))',
+    });
     const url = 'https://cloudbilling.googleapis.com/v1/services/6F81-5844-456A/skus?' + query;
     type Page = { skus?: BillingSku[]; nextPageToken?: string };
     const data = key
       ? await json<Page>(url, { headers: { 'x-goog-api-key': key } })
       : (await auth.request<Page>({ url, timeout: 30000 })).data;
-    for (const sku of data.skus ?? []) skus.set(sku.skuId, sku);
+    for (const sku of data.skus ?? []) {
+      if (poolSkus.has(sku.skuId) || componentNames.has(billingProduct(sku.description))) skus.set(sku.skuId, sku);
+    }
     token = data.nextPageToken ?? '';
   } while (token);
   return [
-    ...discoverGcp([...skus.values()], [...new Set([...regions, ...pools.map((p) => p.region)])]),
+    ...discoverGcp(skus.values(), [...new Set([...regions, ...pools.map((p) => p.region)])]),
     ...pools
       .filter((p) => p.skuComponents.length)
       .map((p) => {

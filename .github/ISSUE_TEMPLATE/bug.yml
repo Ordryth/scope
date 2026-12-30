@@ -1,0 +1,23 @@
+name: Report a bug
+description: Share a reproducible problem with SCOPE.
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Where did this happen?
+      placeholder: Hosted dashboard, or commit and operating system for a local installation
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the page, CLI command, or API route. Remove credentials and private job data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect, and what happened?
+    validations:
+      required: true

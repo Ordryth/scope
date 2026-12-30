@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Database } from '@scope/db';
 import { ApiError, cloudProvider, gpuType } from '@scope/shared';
 import { publishedHardware } from '../market/hardware-data.js';
+import { gcpPurchaseOptionsUrl, gcpReservationModels } from '../market/gcp-machines.js';
 import { catalog, describe } from '../market/catalog.js';
 import { gpuMemory, type Market } from '../market/config.js';
 import { authorize } from '../middleware/auth.js';
@@ -55,6 +56,9 @@ export function registerPricing(app: FastifyInstance, db: Database, aws?: AwsPro
       const spot = rows.filter(o => !o.stale && o.spotAvailability !== 'unavailable' && o.spotPrice !== null && o.spotPrice <= (maxPrice ?? Infinity)).sort((a,b) => a.spotPrice! - b.spotPrice!)[0];
       return [{type,name,vram,listedProviders:listed.map(g => g.provider),bestPrice:best ? {provider:best.provider,price:best.price,region:best.region} : null,
         bestSpotPrice:spot ? {provider:spot.provider,price:spot.spotPrice,region:spot.region} : null,
+        ...(provider === 'gcp' && gcpReservationModels.has(type) && !best && !spot ? {
+          purchaseNote: { text: 'Reservation or commitment required', source: gcpPurchaseOptionsUrl },
+        } : {}),
         providerCount:new Set(rows.map(o => o.provider)).size}];
     }) };
   });

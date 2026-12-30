@@ -10,8 +10,8 @@ export default function Home({ signedIn }: { signedIn: boolean }) {
       <img src={brand.logo} alt={brand.name} width={185} height={44} />
       <h1 id="home-title">Find a GPU for your next job.</h1>
       <p>
-        Compare GPU prices across cloud providers, deploy a container, and track your jobs in one
-        workspace.
+        Compare cloud GPU prices, then run a container in your own cloud account with SCOPE.
+        Track its output, GPU time, and cost from the dashboard, CLI, or API.
       </p>
       <div className="home-actions">
         <Link className="button primary" href="/gpus">

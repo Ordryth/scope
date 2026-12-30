@@ -4,6 +4,8 @@
 
 Use the [local development guide](docs/local-development.md) to start the dashboard, API, and worker. The example job runs on a CPU. To find the code for a particular page, route, executor, or command, use the [application directory](apps/README.md).
 
+For changes to job state, database migrations, storage, or queue behavior, use the [package directory](packages/README.md). For Terraform and cloud runners, use the [deployment directory](deploy/README.md).
+
 Open an issue to discuss substantial design changes. For a code change, create a branch and keep the patch focused on one behavior.
 
 ## Check your changes

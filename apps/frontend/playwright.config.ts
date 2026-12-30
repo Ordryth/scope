@@ -17,7 +17,10 @@ export default defineConfig({
     {
       command: 'pnpm dev --port 5189',
       url: 'http://127.0.0.1:5189',
-      env: { NEXT_DIST_DIR: '.next-session', NEXT_PUBLIC_AUTH_MODE: 'session', BROWSER: 'none' },
+      env: {
+        NEXT_DIST_DIR: '.next-session', NEXT_PUBLIC_AUTH_MODE: 'session', BROWSER: 'none',
+        NEXT_PUBLIC_SITE_URL: 'https://scope.example.test', API_URL: 'http://127.0.0.1:5191',
+      },
     },
   ],
   use: {

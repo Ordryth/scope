@@ -5,7 +5,7 @@ The hosted console uses a regional API Gateway HTTPS endpoint, Cognito email sig
 ## Deploy the control plane
 
 1. Use two private subnets with outbound internet access, and an SNS topic with a confirmed operator subscription. The networking and alert outputs from the runner Terraform can be reused.
-2. From the SCOPE root, build the backend with `docker build -f deploy/dashboard-api/Dockerfile -t "$API_IMAGE" .` and the dashboard with `docker build -f apps/frontend/Dockerfile --build-arg NEXT_PUBLIC_AUTH_MODE=session -t "$DASHBOARD_IMAGE" .`. Push the two Linux amd64 images to ECR. Use their immutable repository digests in the release file.
+2. From the SCOPE root, build the backend with `docker build -f deploy/dashboard-api/Dockerfile -t "$API_IMAGE" .` and the dashboard with `docker build -f apps/frontend/Dockerfile --build-arg NEXT_PUBLIC_AUTH_MODE=session -t "$DASHBOARD_IMAGE" .`. When building a release for a public hostname, also pass `--build-arg NEXT_PUBLIC_SITE_URL=https://scope.example.com` with the actual primary origin. Push the two Linux amd64 images to ECR. Use their immutable repository digests in the release file.
 3. Create a private, versioned S3 state bucket. From `deploy/hosted`, initialize the backend and configure an installation-specific `release.auto.tfvars.json`:
 
 ```sh
@@ -26,6 +26,15 @@ terraform init -backend-config="bucket=$STATE_BUCKET" -backend-config="key=contr
 ```
 
 4. Run `terraform plan -out=release.tfplan`, review it, and `terraform apply release.tfplan`. Open `terraform output -raw dashboard_url`, choose Sign in, and create and verify an account through Cognito. Each new identity gets its own workspace. The API issues an eight-hour HttpOnly cookie. Origin checks protect session mutations, and the API stores session digests. CLI clients continue to use scoped API keys.
+
+For Google Cloud prices, enable the Cloud Billing API in the Google Cloud project and restrict a Google API key to that API. Store the key in Secrets Manager in the hosted AWS region. In the release tfvars, set `gcp_billing_secret` to an object containing `arn`. Include `json_key` if the value is in a JSON field and `kms_key_arn` for a customer-managed encryption key. ECS injects the value into the API container at startup. After rollout, check `/v1/providers` for GCP feed status and `/v1/pricing` for regional offers. After changing the secret value, start a new ECS deployment to load it.
+
+## Use a custom dashboard domain
+
+1. Request a public ACM certificate for the hostname in the API Gateway region. Add ACM's validation CNAME at your authoritative DNS provider and keep it for certificate renewal. In Cloudflare, choose **DNS only**. Wait for ACM to report `ISSUED`.
+2. Add `"dashboard_domain": {"name": "scope.example.com", "certificate_arn": "<issued ACM ARN>", "primary": false}` to the release tfvars. Plan and apply. This maps the hostname to the existing HTTP API and registers its Cognito callback.
+3. Create a DNS-only CNAME for the dashboard hostname pointing to `terraform output -raw dashboard_dns_target`. Verify HTTPS on `/gpus` and JSON on `/v1/providers` using the new hostname.
+4. Set `primary` to `true`, plan and apply. Open `/login` on the new domain and verify that Cognito returns you there. Users sign in once on the new hostname. Dashboard bookmarks on the original AWS address receive a permanent redirect to the new domain. The login endpoint uses a temporary redirect, and existing API clients and job callbacks can still use the original API endpoint.
 
 ## Connect a customer AWS account
 

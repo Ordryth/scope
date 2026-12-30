@@ -8,6 +8,8 @@ COPY apps/frontend/next.config.mjs apps/frontend/tsconfig.json apps/frontend/pos
 COPY apps/frontend/public apps/frontend/public
 COPY apps/frontend/src apps/frontend/src
 ARG NEXT_PUBLIC_AUTH_MODE=key
+ARG NEXT_PUBLIC_SITE_URL
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 ENV NEXT_PUBLIC_AUTH_MODE=$NEXT_PUBLIC_AUTH_MODE NEXT_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @scope/dashboard build
 
