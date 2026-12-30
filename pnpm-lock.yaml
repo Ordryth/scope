@@ -249,8 +249,8 @@ importers:
         specifier: 6.9.8
         version: 6.9.8(ioredis@5.11.1)
       dockerode:
-        specifier: ^4.0.9
-        version: 4.0.12
+        specifier: ^5.0.1
+        version: 5.0.1
       drizzle-orm:
         specifier: ^0.45.1
         version: 0.45.4(postgres@3.4.12)
@@ -4763,9 +4763,9 @@ packages:
       - supports-color
     dev: false
 
-  /dockerode@4.0.12:
-    resolution: {integrity: sha512-/bCZd6KlGcjZO8Buqmi/vXuqEGVEZ0PNjx/biBNqJD3MhK9DmdiAuKxqfNhflgDESDIiBz3qF+0e55+CpnrUcw==}
-    engines: {node: '>= 8.0'}
+  /dockerode@5.0.1:
+    resolution: {integrity: sha512-avsq/xk4YPIrn0CgleX5bjT9Y8IT1p9PxrNQ++RBQ2WEyFfHCTDsT9kmyxz+H/axnjAwg8wJWEIuPGOUuNupiA==}
+    engines: {node: '>= 14.17'}
     dependencies:
       '@balena/dockerignore': 1.0.2
       '@grpc/grpc-js': 1.14.7
@@ -4773,7 +4773,6 @@ packages:
       docker-modem: 5.0.7
       protobufjs: 7.6.6
       tar-fs: 2.1.6
-      uuid: 11.1.1
     transitivePeerDependencies:
       - supports-color
     dev: false
