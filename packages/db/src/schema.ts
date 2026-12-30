@@ -36,7 +36,7 @@ export const users = pgTable('users', {
   check('users_role', sql`${t.role} in ('owner', 'admin', 'member')`),
 ]);
 
-/** API credentials stored by prefix and SHA-256 digest. */
+/** API credentials with an indexed token digest or a versioned local seed verifier. */
 export const apiKeys = pgTable('api_keys', {
   id: id(),
   userId: uuid('user_id'),

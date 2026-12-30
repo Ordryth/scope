@@ -4,7 +4,7 @@ For installation and a first job, follow the [local development guide](local-dev
 
 ## API and development credentials
 
-`GET /health` returns version `0.1.0`. `GET /ready` probes PostgreSQL and Redis. `GET /v1/pricing` is public. Supplying a key on that route requires `pricing:read`. Other versioned routes require `Authorization: Bearer <key>`. Key lookup uses the SHA-256 digest, checks expiration and scopes, and records successful usage.
+`GET /health` returns version `0.1.0`. `GET /ready` probes PostgreSQL and Redis. `GET /v1/pricing` is public. Supplying a key on that route requires `pricing:read`. Other versioned routes require `Authorization: Bearer <key>`. The API looks up generated keys by their indexed digest. Local development also supports salted PBKDF2 verifiers for seeded credentials. Both paths check expiration and scopes and record successful usage.
 
 | Routes under /v1 | Scope | Behavior |
 | --- | --- | --- |

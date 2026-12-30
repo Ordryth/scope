@@ -1,5 +1,6 @@
-import { eq } from 'drizzle-orm';
-import { apiKeyDigest } from './api-keys.js';
+import { createHash } from 'node:crypto';
+import { eq, notLike } from 'drizzle-orm';
+import { createSeedKeyVerifier, matchingSeedKeys } from './seed-keys.js';
 import { createDatabase } from './client.js';
 import { apiKeys, gpuPrices, organizations } from './schema.js';
 
@@ -24,12 +25,27 @@ try {
       await tx.insert(gpuPrices).values(rate).onConflictDoUpdate({ target: gpuPrices.gpuType, set: rate });
     }
     if (key) {
-      const keyHash = apiKeyDigest(key);
-      const [existing] = await tx.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.keyHash, keyHash));
-      if (!existing) {
-        const [org] = await tx.insert(organizations).values({ name: 'Local development' }).returning();
-        await tx.insert(apiKeys).values({ orgId: org!.id, name: 'Local development', keyPrefix: 'sk_test_', keyHash, scopes: ['*'] });
+      const seeded = await matchingSeedKeys(tx, key);
+      if (seeded.length > 1) throw new Error('Multiple local seed records match this credential');
+      if (seeded.length === 1) return;
+      const [oldFormat] = await tx.select({ id: apiKeys.id }).from(apiKeys)
+        .where(notLike(apiKeys.keyHash, 'seed-v1:%')).limit(1);
+      if (oldFormat) {
+        // Look up pre-existing credentials in their original index. All new writes use a salted verifier.
+        const keyHash = createHash('sha256').update(key).digest('hex');
+        const previous = await tx.select().from(apiKeys).where(eq(apiKeys.keyHash, keyHash)).limit(2);
+        if (previous.length > 1) throw new Error('Multiple existing API keys match this credential');
+        const [row] = previous;
+        if (row) {
+          if (!row.userId && row.name === 'Local development' && row.keyPrefix === 'sk_test_') {
+            await tx.update(apiKeys).set({ keyHash: await createSeedKeyVerifier(key) }).where(eq(apiKeys.id, row.id));
+          }
+          return;
+        }
       }
+      const [org] = await tx.insert(organizations).values({ name: 'Local development' }).returning();
+      await tx.insert(apiKeys).values({ orgId: org!.id, name: 'Local development', keyPrefix: 'sk_test_',
+        keyHash: await createSeedKeyVerifier(key), scopes: ['*'] });
     }
   });
 } finally { await database.close(); }

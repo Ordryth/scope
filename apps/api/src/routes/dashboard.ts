@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { and, eq, sql, desc } from 'drizzle-orm';
 import { z } from 'zod';
-import { apiKeyDigest, apiKeys, type Database } from '@scope/db';
+import { apiKeys, type Database } from '@scope/db';
 import { ApiError } from '@scope/shared';
 import { authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
@@ -35,7 +35,7 @@ export function registerDashboard(app:FastifyInstance, db:Database) {
     const parent=r.apiKeyId ? (await db.select().from(apiKeys).where(and(eq(apiKeys.orgId,r.orgId),eq(apiKeys.id,r.apiKeyId))))[0] : undefined;
     if(r.apiKeyId && !parent) throw new ApiError('UNAUTHORIZED','Key was revoked');
     const key=(r.headers.authorization?.startsWith('Bearer sk_test_')?'sk_test_':'sk_live_')+randomBytes(32).toString('base64url');
-    await db.insert(apiKeys).values({name,orgId:r.orgId,userId:r.userId,keyHash:apiKeyDigest(key),keyPrefix:key.slice(0,10),
+    await db.insert(apiKeys).values({name,orgId:r.orgId,userId:r.userId,keyHash:createHash('sha256').update(key).digest('hex'),keyPrefix:key.slice(0,10),
       scopes:access==='read'?readScopes:[...readScopes,'jobs:write','deployments:write'],expiresAt:parent?.expiresAt});
     return reply.code(201).header('Cache-Control','no-store').send({key});
   });
