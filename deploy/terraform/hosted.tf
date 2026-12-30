@@ -15,7 +15,7 @@ resource "aws_ssm_parameter" "runner" {
   name  = "/scope/runner/config"
   type  = "String"
   tier  = "Intelligent-Tiering"
-  value = jsonencode(merge(local.executor_config, { trustedImages = var.customer_trust.trusted_images, firstJobImage = var.customer_trust.first_job_image }))
+  value = jsonencode(merge(local.executor_config, { spotCheckpointRecovery = true, trustedImages = var.customer_trust.trusted_images, firstJobImage = var.customer_trust.first_job_image }))
 }
 resource "aws_iam_role" "customer" {
   count = var.customer_trust == null ? 0 : 1
@@ -34,6 +34,9 @@ resource "aws_iam_role_policy" "customer" {
     { Effect = "Allow", Action = ["servicequotas:GetServiceQuota", "ec2:DescribeInstanceTypes", "ec2:DescribeSpotPriceHistory", "ecs:DescribeTasks", "batch:DescribeJobs"], Resource = "*" },
     { Effect = "Allow", Action = "batch:TerminateJob", Resource = "arn:aws:batch:${var.region}:${local.account}:job/*", Condition = { StringEquals = { "aws:ResourceTag/ScopeQueue" = [for p in local.executor_config.pools : p.queue] } } },
     { Effect = "Allow", Action = "logs:GetLogEvents", Resource = "${aws_cloudwatch_log_group.worker.arn}:*" },
+    { Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::${module.storage.outputs_name}",
+    Condition = { StringLike = { "s3:prefix" = "checkpoints/${trimprefix(var.customer_trust.external_id, "scope-")}/*" } } },
+    { Effect = "Allow", Action = "s3:DeleteObject", Resource = "arn:aws:s3:::${module.storage.outputs_name}/checkpoints/${trimprefix(var.customer_trust.external_id, "scope-")}/*" },
     { Effect = "Allow", Action = "s3:GetObject", Resource = "arn:aws:s3:::${module.storage.outputs_name}/*" }
   ] })
 }

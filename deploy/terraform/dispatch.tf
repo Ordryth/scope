@@ -47,6 +47,7 @@ locals {
     "p3dn.24xlarge" = { gpu = "v100-32gb", cards = 8, vram = 32 }
     "g7.2xlarge"    = { gpu = "rtx-pro-4500", cards = 1, vram = 32 }
     "g7e.2xlarge"   = { gpu = "rtx-pro-6000", cards = 1, vram = 96 }
+    "g5.12xlarge"   = { gpu = "a10g", cards = 4, vram = 24 }
     "g5.xlarge"     = { gpu = "a10g", cards = 1, vram = 24 }
     "g6.xlarge"     = { gpu = "l4", cards = 1, vram = 24 }
     "p5.48xlarge"   = { gpu = "h100", cards = 8, vram = 80 }

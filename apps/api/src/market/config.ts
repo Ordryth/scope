@@ -37,6 +37,7 @@ export const awsShapes = {
   'p3dn.24xlarge': ['v100-32gb', 8],
   'g7.2xlarge': ['rtx-pro-4500', 1],
   'g7e.2xlarge': ['rtx-pro-6000', 1],
+  'g5.12xlarge': ['a10g', 4],
   'g5.xlarge': ['a10g', 1],
   'g6.xlarge': ['l4', 1],
   'p4d.24xlarge': ['a100-40gb', 8],

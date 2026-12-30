@@ -29,6 +29,19 @@ export function CloudSettingsLink() {
   );
 }
 
+function RunnerConfigDownload({ id }: { id: string }) {
+  const download = useMutation({
+    mutationFn: async () => {
+      const draft = await request(connectionsPath + '/' + encodeURIComponent(id) + '/runner-config');
+      saveFile(new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' }), 'runner.json');
+    },
+  });
+  return <>
+    <button type="button" onClick={() => download.mutate()} disabled={download.isPending}>Download runner.json</button>
+    {download.error && <p role="alert">{download.error.message}</p>}
+  </>;
+}
+
 function Setup({
   provider,
   available,
@@ -40,7 +53,7 @@ function Setup({
   instructions?: string;
   close: () => void;
 }) {
-  const [paired, setPaired] = useState(false);
+  const [paired, setPaired] = useState<string>();
   const guide = guides[provider],
     [name, setName] = useState(''),
     [region, setRegion] = useState(''),
@@ -61,13 +74,13 @@ function Setup({
         );
         return;
       }
-      const created = await request<{ pairing?: unknown }>(connectionsPath, 'POST', payload);
+      const created = await request<{ id: string; pairing?: unknown }>(connectionsPath, 'POST', payload);
       if (created.pairing) {
         saveFile(
           new Blob([JSON.stringify(created.pairing, null, 2)], { type: 'application/json' }),
           'pairing.json',
         );
-        setPaired(true);
+        setPaired(created.id);
       }
 
       await cache.invalidateQueries({ queryKey: [connectionsPath] });
@@ -84,9 +97,10 @@ function Setup({
           this workspace.
         </p>
         <p>
-          Download the runner, extract it and follow RUNNER.md for {guide.name}. Keep it running,
-          then test this connection.
+          Download runner.json for {guide.name} in {region}. Fill in your pool, GPU price and approved image digest.
+          Extract the runner archive and follow RUNNER.md to start it, then choose Test connection.
         </p>
+        <RunnerConfigDownload id={paired} />
         <a className="link" href={base + '/runner/source.tar.gz'} download>
           Download the SCOPE provider runner
         </a>
@@ -144,7 +158,7 @@ function Setup({
           Region
           <input
             required
-            pattern="[a-zA-Z0-9][a-zA-Z0-9.\-]*"
+            pattern={provider === 'aws' ? '[a-z]{2}-[a-z]+-[0-9]' : '[a-zA-Z0-9][a-zA-Z0-9.\\-]*'}
             maxLength={80}
             placeholder={guide.region}
             value={region}
@@ -256,6 +270,7 @@ export function Connections() {
                                 >
                                   Test connection
                                 </button>
+                                {c.provider !== 'aws' && <RunnerConfigDownload id={c.id} />}
                                 <button
                                   disabled={action.isPending}
                                   onClick={() => {

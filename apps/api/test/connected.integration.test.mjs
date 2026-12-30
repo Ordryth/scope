@@ -2,18 +2,27 @@ import process from 'node:process';
 import { createHash, randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, describe, expect, test, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { apiKeys, createDatabase, organizations, deployments, jobs, cloudConnections, batchRuns, usageRecords, finishJob, queueOutbox } from '@scope/db';
+import { apiKeys, createDatabase, organizations, deployments, jobs, cloudConnections, batchRuns, spotAttempts, outputs, usageRecords, finishJob, queueOutbox } from '@scope/db';
 import { submitRequest } from '@scope/shared';
 import { jobService } from '../dist/services/job.service.js';
+import { advanceBatchJob } from '../dist/services/batch-lifecycle.js';
+import { AwsProvider } from '../dist/services/aws-provider.js';
+import { schedule } from '../dist/market/scheduler.js';
+import { checkpointObjects } from '../dist/market/artifacts.js';
 import { jobProvider } from '../dist/services/connections.js';
 import { estimateConnected } from '../dist/services/connected-submit.js';
 import { deploymentService, prepareFirstDeployment } from '../dist/services/deployment.service.js';
 import { buildServer } from '../dist/server.js';
 
-const spot = vi.hoisted(() => ({ quota: false, price: 0.25 }));
+const spot = vi.hoisted(() => ({ quota: false, price: 0.25, recovery: true }));
 vi.mock('../dist/services/aws-spot.js', async (original) => ({
   ...(await original()),
   connectedSpotPrices: async () => spot.price ? new Map([['g5.xlarge', spot.price]]) : new Map(),
+}));
+vi.mock('../dist/market/artifacts.js', async original => ({
+  ...(await original()),
+  checkpointObjects: vi.fn(async (_store, prefix) => [prefix + 'checkpoint-1700000000001.tar.gz']),
+  checkpointReadUrl: async () => 'https://example.org/checkpoint',
 }));
 const image = 'registry.example/model@sha256:' + 'a'.repeat(64);
 vi.mock('../dist/services/connections.js', async (original) => ({
@@ -21,6 +30,7 @@ vi.mock('../dist/services/connections.js', async (original) => ({
   executorConfig: async () => ({
     region: 'us-east-1',
     registry: 'registry.example',
+    spotCheckpointRecovery: spot.recovery,
     bucket: 'results',
     logGroup: 'group',
     callbackQueue: 'https://sqs.example.org',
@@ -173,6 +183,96 @@ describe.skipIf(!process.env.DATABASE_URL)('customer-funded admission', () => {
       spot.quota = false;
       spot.price = 0.25;
       for (const table of [usageRecords, jobs]) await db.db.delete(table).where(eq(table.orgId, org.id));
+    }
+  });
+  test('restores the approved model on the same billing account and settles each segment once', async () => {
+    spot.quota = true;
+    const status = vi.spyOn(AwsProvider.prototype, 'status');
+    vi.spyOn(AwsProvider.prototype, 'spotRate').mockResolvedValue(220000);
+    vi.spyOn(AwsProvider.prototype, 'artifact').mockResolvedValue({count: 1, size: 512, gpu: 'a10g', checksum: 'f'.repeat(64)});
+    const report = e => { throw e; };
+    let id;
+    try {
+      const submitted = await run({ mode: 'spot', maxInterruptions: 1 });
+      id = submitted.id.slice(4);
+      const current = async () => (await db.db.select().from(batchRuns).where(eq(batchRuns.jobId,id)))[0];
+      const first = await current();
+      expect(first.request.RetryStrategy.Attempts).toBe(1);
+      await db.db.update(deployments).set({containerImage: 'different:latest'}).where(eq(deployments.id,dep.id));
+      const poll = async (detail) => {
+        status.mockResolvedValue(detail);
+        await db.db.update(batchRuns).set({batchId:randomUUID(),nextPollAt:new Date(0)}).where(eq(batchRuns.jobId,id));
+        await Promise.all([advanceBatchJob(db.db,undefined,id),advanceBatchJob(db.db,undefined,id)]);
+      };
+      await poll({status:'FAILED',statusReason:'AWS Spot interruption',startedAt:1000,stoppedAt:11000});
+      expect((await service.get(org.id,submitted.id)).status).toBe('interrupted');
+      await Promise.all([schedule(db.db,undefined,report), schedule(db.db,undefined,report)]);
+      const second = await current();
+      expect(second.callbackToken).not.toBe(first.callbackToken);
+      expect(second.request).toMatchObject({JobName:'scope-'+id+'-2',JobQueue:'demand-queue',RetryStrategy:{Attempts:1}});
+      const env = Object.fromEntries(second.request.ContainerOverrides.Environment.map(e=>[e.Name,e.Value]));
+      expect(JSON.parse(env.SCOPE_DEPLOYMENT).containerImage).toBe(image);
+      const checkpoint = JSON.parse(env.SCOPE_CHECKPOINT);
+      expect(checkpoint.spot).toBe(false);
+      expect(checkpoint.resumeKey).toMatch('checkpoints/'+org.id+'/'+id+'/');
+      expect(checkpointObjects.mock.calls.at(-1)[2].constructor.name).toBe('S3Client');
+      await poll({status:'SUCCEEDED',startedAt:12000,stoppedAt:17000});
+      const settled = await service.get(org.id,submitted.id);
+      expect(settled).toMatchObject({status:'completed',connectionId:conn.id,cost:{interruptions:1,gpuSeconds:15,resumedFrom:checkpoint.resumeKey}});
+      const attempts = await db.db.select().from(spotAttempts).where(eq(spotAttempts.jobId,id)).orderBy(spotAttempts.ordinal);
+      expect(attempts.map(a=>[a.outcome,a.hourlyMicros,a.gpuMs])).toEqual([['interrupted',220000,10000n],['completed',1000000,5000n]]);
+      const usage = await db.db.select().from(usageRecords).where(eq(usageRecords.jobId,id));
+      expect(usage).toHaveLength(2);
+      expect(usage.reduce((sum,u)=>sum+Number(u.costUsd),0).toFixed(6)).toBe(settled.cost.totalCostUsd);
+      await schedule(db.db,undefined,report);
+      expect(status).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+      spot.quota = false;
+      await db.db.update(deployments).set({containerImage:image}).where(eq(deployments.id,dep.id));
+      if(id) {
+        for(const table of [outputs, usageRecords]) await db.db.delete(table).where(eq(table.jobId,id));
+        await db.db.delete(jobs).where(eq(jobs.id,id));
+      }
+    }
+  });
+  test('older AWS stacks run on demand and explain how to enable Spot-only jobs', async () => {
+    spot.quota = true;
+    spot.recovery = false;
+    try {
+      await expect(run({spotOnly:true})).rejects.toThrow(/Update the AWS runner/);
+      const fallback = await run();
+      expect(fallback.execution.spot).toBe(false);
+    } finally {
+      spot.quota = false; spot.recovery = true;
+      await db.db.delete(jobs).where(eq(jobs.orgId,org.id));
+    }
+  });
+  test.each([
+    ['spot-only', {spotOnly:true,maxInterruptions:1}, 'interrupted', 'failed'],
+    ['no fallback', {onDemandFallback:false,maxInterruptions:1}, 'interrupted', 'failed'],
+    ['hourly cap', {maxPricePerHour:0.3,maxInterruptions:1}, 'interrupted', 'failed'],
+    ['capacity wait', {spotOnly:true}, 'no-capacity', 'cancelled'],
+    ['model error', {}, 'model error', 'failed'],
+  ])('%s respects the selected interruption and spending policy', async (_name,options,outcome,expected) => {
+    spot.quota = true;
+    const detail = outcome === 'no-capacity' ? 'SCOPE spot capacity timeout' : outcome === 'interrupted' ? 'AWS Spot interruption' : 'model error';
+    vi.spyOn(AwsProvider.prototype,'status').mockResolvedValue({status:'FAILED',statusReason:detail});
+    try {
+      const submitted = await run(options), id = submitted.id.slice(4);
+      await db.db.update(batchRuns).set({batchId:randomUUID(),nextPollAt:new Date(0)}).where(eq(batchRuns.jobId,id));
+      await advanceBatchJob(db.db,undefined,id);
+      await schedule(db.db,undefined,e=>{throw e;});
+      if(outcome === 'no-capacity') {
+        expect((await service.get(org.id,submitted.id)).statusReason).toMatch(/Waiting for Spot/);
+        await service.cancel(org.id,submitted.id);
+      }
+      expect((await service.get(org.id,submitted.id)).status).toBe(expected);
+      expect(await db.db.select().from(spotAttempts).where(eq(spotAttempts.jobId,id))).toHaveLength(1);
+    } finally {
+      vi.restoreAllMocks(); spot.quota = false;
+      await db.db.delete(usageRecords).where(eq(usageRecords.orgId,org.id));
+      await db.db.delete(jobs).where(eq(jobs.orgId,org.id));
     }
   });
   test('parallel submissions share the workspace cap and use its on-demand role', async () => {

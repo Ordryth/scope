@@ -59,3 +59,28 @@ jobs:
           api=$!
           trap 'kill "$api" 2>/dev/null || true' EXIT
           curl --retry 15 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:3000/ready
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v2
+        with:
+          version: 8.15.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm --filter @scope/cli --filter @scope/dashboard install --frozen-lockfile
+      - run: pnpm --filter @scope/cli build && pnpm --filter @scope/cli test
+      - name: Open the provider setup guides in Safari
+        run: |
+          sudo safaridriver --enable
+          safaridriver -p 4444 &
+          driver=$!
+          pnpm --filter @scope/dashboard dev > "$RUNNER_TEMP/scope-dashboard.log" 2>&1 &
+          web=$!
+          trap 'kill "$driver" "$web" 2>/dev/null || true' EXIT
+          curl --retry 45 --retry-all-errors --retry-delay 2 -fsS http://127.0.0.1:5173/setup/cloud -o /dev/null
+          python3 apps/frontend/tests/safari-smoke.py

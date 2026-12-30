@@ -131,7 +131,14 @@ def restore(cfg, container):
         return
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "resume.tar.gz")
-        with urllib.request.urlopen(cfg["resume"], timeout=30) as src, open(path, "wb") as dst:
+        if cfg.get("resumeKey"):
+            import boto3
+            store = cfg["store"]
+            src = boto3.client("s3", region_name=store["region"]).get_object(
+                Bucket=store["bucket"], Key=cfg["resumeKey"])["Body"]
+        else:
+            src = urllib.request.urlopen(cfg["resume"], timeout=30)
+        with src, open(path, "wb") as dst:
             while chunk := src.read(1024**2):
                 dst.write(chunk)
                 if dst.tell() > LIMIT:

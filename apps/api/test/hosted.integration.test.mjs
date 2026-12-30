@@ -82,18 +82,27 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
     const userHeaders={cookie:'__Host-scope-session='+token,origin};
     const api=(path,method='GET',payload,headers=userHeaders)=>app.inject({url:'/v1'+path,method,headers,payload});
     const image='registry.example/model@sha256:'+'a'.repeat(64);
-    await database.db.update(deployments).set({containerImage:image,gpuType:'h100'}).where(eq(deployments.id,dep.id));
+    await database.db.update(deployments).set({containerImage:image,gpuType:'h100',gpuCount:2}).where(eq(deployments.id,dep.id));
     let other;
     for(const provider of ['gcp','azure','coreweave','lambda']){
       const response=await api('/cloud-connections','POST',{provider,name:'test',region:'east',configuration:{}});
       expect(response.statusCode).toBe(201);
       const {id,pairing}=response.json(), runner={authorization:'Bearer '+pairing.token};
       const poll='/runners/'+id+'/poll', profile={provider,region:'east',ready:true,instance:randomUUID(),
-        gpu:'h100',cards:1,vram:80,hourlyMicros:1000000,instanceType:'fixture',trustedImages:[image]};
+        gpu:'h100',cards:2,vram:80,hourlyMicros:1000000,instanceType:'fixture',trustedImages:[image]};
+      const route='/cloud-connections/'+id;
+      const draft=await api(route+'/runner-config');
+      expect(draft.headers['content-disposition']).toContain('runner.json');
+      expect(draft.json()).toMatchObject({pool:{provider,region:'east',spot:false},hourlyMicros:null});
+      expect(draft.body).not.toContain(pairing.token);
+      expect((await api('/cloud-connections/'+randomUUID()+'/runner-config')).statusCode).toBe(404);
+      expect((await api(route+'/test','POST',{})).statusCode).toBe(409);
+      expect((await api(poll,'POST',{...profile,region:'wrong'},runner)).statusCode).toBe(409);
       const body={connectionId:id,deploymentId:'dep_'+dep.id,input:{prompt:'hi'}};
       expect((await api('/jobs','POST',body)).statusCode).toBe(409);
       if(other) expect((await api(poll,'POST',profile,other)).statusCode).toBe(401);
       expect((await api(poll,'POST',profile,runner)).statusCode).toBe(200);
+      expect((await api(route+'/test','POST',{})).json().status).toBe('verified');
       const approval='/cloud-connections/'+id+'/image-approval?image='+encodeURIComponent(image);
       expect((await api(approval)).json()).toEqual({approved:true});
       expect((await api(approval.replace(/a{64}$/, 'b'.repeat(64)))).json()).toEqual({approved:false});
@@ -105,11 +114,13 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
       expect(submit.statusCode).toBe(202);
       const items=(await api(poll,'POST',profile,runner)).json().tasks;
       expect(items).toHaveLength(1);
+      expect(items[0].spec.cards).toBe(2);
       const path='/runners/'+id+'/jobs/'+items[0].jobId;
       const done={status:'completed',gpuMs:'3000'};
       expect((await api(path,'POST',done,runner)).statusCode).toBe(204);
       expect((await api(path,'POST',done,runner)).statusCode).toBe(204);
-      const url='https://storage.googleapis.com/test/fixture';
+      const url=provider==='gcp'?'https://storage.googleapis.com/test/fixture':provider==='azure'?
+        'https://test.blob.core.windows.net/outputs/fixture':'https://test.s3.us-east-1.amazonaws.com/fixture';
       expect((await api(path,'POST',{downloadUrl:url},runner)).statusCode).toBe(204);
       const output=await api('/jobs/'+submit.json().id+'/output?link=1');
       expect(output.json().url).toBe(url);

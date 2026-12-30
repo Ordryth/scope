@@ -16,7 +16,7 @@ export const guides: Record<Provider, Guide> = {
         key: 'roleArn',
         label: 'IAM role ARN',
         placeholder: 'arn:aws:iam::123456789012:role/scope-customer/scope-batch',
-        pattern: 'arn:aws[a-z\\-]*:iam::[0-9]{12}:role/.+',
+        pattern: 'arn:aws:iam::[0-9]{12}:role/scope-customer/[\\w+=,.@\\-]+',
       },
     ],
   },

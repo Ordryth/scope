@@ -16,7 +16,7 @@ function sources(path){
 }
 try{
   for(const file of ['LICENSE','pnpm-workspace.yaml','pnpm-lock.yaml','package.json','tsconfig.base.json','packages/db/drizzle.config.ts',
-    'apps/worker/gpu/checkpoint.py','deploy/marketplace/pools.example.json'])copy(file);
+    'apps/worker/gpu/checkpoint.py','deploy/marketplace/pools.example.json','deploy/marketplace/spot.md'])copy(file);
   for(const pkg of ['apps/api','apps/cli','packages/db','packages/core','packages/shared','packages/queue','packages/storage']){
     copy(pkg+'/package.json');copy(pkg+'/tsconfig.json');sources(pkg+'/src');
   }

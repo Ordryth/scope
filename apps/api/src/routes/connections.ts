@@ -1,4 +1,6 @@
 import { createReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { gpuMemory, remotePool } from '../market/config.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { runnerOnline, runnerProfile, runnerProviders } from '../services/runner-jobs.js';
 import { registerRunnerProtocol } from './runner.js';
@@ -57,6 +59,21 @@ export function registerConnections(app: FastifyInstance, db: Database) {
         },
       },
     };
+  });
+  app.get('/cloud-connections/:id/runner-config', read, async (r, reply) => {
+    const c = await connection(db, r.orgId, validate(params, r.params).id);
+    if (c.provider === 'aws') throw new ApiError('CONFLICT', 'AWS uses the customer Terraform stack and IAM role.');
+    const file = new URL('../../../../deploy/marketplace/pools.example.json', import.meta.url);
+    const { pools } = z.object({ pools: z.array(remotePool) }).parse(JSON.parse(await readFile(file, 'utf8')));
+    const pool = pools.find(p => p.provider === c.provider);
+    if (!pool) throw new Error('Missing provider setup example');
+    if (pool.provider === 'gcp') pool.registries = [c.region + '-docker.pkg.dev', 'docker.io'];
+    if (pool.provider === 'azure') pool.endpoint = 'https://YOUR_ACCOUNT.' + c.region + '.batch.azure.com';
+    // Region is the paired compute location. S3 output can live in a different region.
+    return reply.header('Content-Disposition', 'attachment; filename="runner.json"').send({
+      pool: { ...pool, region: c.region }, vram: gpuMemory[pool.gpu], hourlyMicros: null,
+      trustedImages: ['YOUR_REGISTRY/YOUR_MODEL@sha256:YOUR_64_HEX_DIGEST'],
+    });
   });
   app.get('/cloud-connections/:id/image-approval', read, async (r) => {
     const { image } = validate(z.object({ image: z.string().max(2048).regex(immutableImage) }), r.query);

@@ -4,6 +4,7 @@ import { parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
 
 export const gpu = z.enum(['auto', 't4', 'l4', 'a10', 'a10g', 'a100', 'a100-40gb', 'a100-80gb', 'h100', 'h200', 'p4', 'v100-16gb', 'v100-32gb', 'l40', 'l40s', 'b200', 'b300', 'gb200', 'gb300', 'rtx-pro-4500', 'rtx-pro-6000', 'gh200', 'h100-nvl', 'a6000', 'quadro-rtx-6000']);
+export const gpuCount = z.number().int().min(1).max(256);
 const scaling = z
   .object({ min: z.number().int().min(0).max(10000), max: z.number().int().min(0).max(10000) })
   .strict()
@@ -17,6 +18,7 @@ export const projectSchema = z
       .max(255)
       .regex(/[a-zA-Z0-9]/),
     gpu: gpu.default('auto'),
+    gpuCount: gpuCount.optional(),
     container: z.object({ dockerfile: z.string().min(1) }).strict(),
     timeout: z.number().int().min(1).max(86400).default(300),
     scaling: scaling.default({ min: 0, max: 10 }),

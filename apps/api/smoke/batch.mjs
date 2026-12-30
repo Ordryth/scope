@@ -18,6 +18,8 @@ import { configuredProvider } from '../dist/services/aws-provider.js';
 
 const aws = configuredProvider();
 if (!aws || !process.env.SCOPE_SMOKE_IMAGE) throw new Error('Set SCOPE_AWS_CONFIG_FILE and SCOPE_SMOKE_IMAGE');
+const gpuCount = Number(process.env.SCOPE_SMOKE_GPU_COUNT ?? 1);
+assert(Number.isInteger(gpuCount) && gpuCount >= 1 && gpuCount <= 256);
 const database = createDatabase(process.env.DATABASE_URL);
 const db = database.db;
 const queue = createJobQueue(process.env.REDIS_URL);
@@ -34,12 +36,12 @@ async function request(method, path, payload, headers = {}) {
 }
 let job;
 try {
-  const [org] = await db.insert(organizations).values({ name: 'GPU verification' }).returning();
+  const [org] = await db.insert(organizations).values({ id: process.env.SCOPE_SMOKE_ORG_ID, name: 'GPU verification' }).returning();
   await db.insert(apiKeys).values({ orgId: org.id, keyHash: hash, keyPrefix: 'sk_test_', scopes: ['*'],
     expiresAt: new Date(Date.now() + 3600000) });
   const dep = (await request('POST','deployments',{ name: 'CUDA verification', containerImage: process.env.SCOPE_SMOKE_IMAGE,
-    timeoutSeconds: 300, gpuType: 'a10g' })).json();
-  const input = { message: 'SCOPE GPU smoke test' };
+    timeoutSeconds: 300, gpuType: 'a10g', gpuCount })).json();
+  const input = { message: 'SCOPE GPU smoke test', workspace: org.id };
   const requestId = randomBytes(16).toString('hex');
   const submit = () => request('POST', 'jobs', { deploymentId: dep.id, input }, { 'idempotency-key': requestId });
   job = (await submit()).json();
@@ -70,10 +72,15 @@ try {
   const model = JSON.parse(execFileSync('tar',['-xOf',tar,member],{encoding:'utf8'}));
   assert.equal(model.gpuValue, 42);
   assert.deepEqual(model.input, input);
+  if (gpuCount > 1 || model.devices) {
+    assert.equal(model.devices.length, gpuCount);
+    assert(model.devices.every(device => device.gpuValue === 42));
+  }
   const id = job.id.slice(4);
   const records = await db.select().from(usageRecords).where(eq(usageRecords.jobId,id));
   assert.equal(records.length, 1);
   assert.equal(records[0].provider, 'aws');
+  assert.equal(records[0].orgId, org.id);
   assert.equal(records[0].costUsd, job.cost.totalCostUsd);
   const [run] = await db.select({ id: batchRuns.batchId }).from(batchRuns).where(eq(batchRuns.jobId,id));
   console.log(JSON.stringify({ job: job.id, batch: run.id, model, cost: job.cost, output: job.output }));

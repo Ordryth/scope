@@ -73,7 +73,7 @@ export async function finishJob(db: Pick<Database, 'transaction'>, orgId: string
         onDemandPricePerHour:lastSpot.demandMicros===null?null:lastSpot.demandMicros*(job.executionGpuCount ?? 1)/1e6,
         interruptions:attempts.filter(a=>a.outcome==='interrupted').length,resumedFrom:attempts.at(-1)?.resumedFrom ?? null});
     }
-    if (job.connectionId && job.placement?.spot && job.placement.demandMicros && result.hourlyMicros) {
+    if (!attempts.length && job.connectionId && job.placement?.spot && job.placement.demandMicros && result.hourlyMicros) {
       const baseline = Number(calculateCostMicros(gpuMs, job.placement.demandMicros).totalCostUsd);
       Object.assign(cost, { actualCost: Number(cost.totalCostUsd), onDemandWouldBe: baseline,
         saved: baseline ? (100 * (1 - Number(cost.totalCostUsd) / baseline)).toFixed(1) + '%' : null,

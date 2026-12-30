@@ -15,7 +15,7 @@ Start your SCOPE API separately. The default API address is `http://127.0.0.1:30
 
 ## Deploy and run
 
-CLI 0.2.0 registers the pushed registry digest and checks whether each verified workspace runner approves that exact image. To check one runner, use `scope deploy --repository REPOSITORY --connection ID`. Approve the printed digest in your runner configuration before estimating or running it. The [first-job walkthrough](https://scope.imagica.co.in/setup/first-job) selects the account by name and supplies the repeat command.
+The CLI registers the pushed registry digest and checks whether each verified workspace runner approves that exact image. To check one runner, use `scope deploy --repository REPOSITORY --connection ID`. Approve the printed digest in your runner configuration before estimating or running it. The [first-job walkthrough](https://scope.imagica.co.in/setup/first-job) selects the account by name and supplies the repeat command.
 
 In a project with a Dockerfile:
 
@@ -47,6 +47,8 @@ Timeout is in seconds. The scaling settings are deployment metadata; the Batch c
 
 Deploy uses Docker Buildx to build a Linux/amd64 image with the project directory as build context. It uses your local AWS CLI credentials to log Docker in to ECR and push a unique image tag. The authenticated API advertises the model repository. For an operator-provided alternative, run `scope config set ecrRepository <private-ECR-repository-URL>`. The job role needs pull access there. Developers need ECR authorization-token and push permissions. The deployment is registered or updated only after the push succeeds.
 
+For Google Cloud, Azure, CoreWeave or Lambda, use `--repository` with an image path your runner can pull. The CLI uses your existing Docker login for Artifact Registry, ACR, Docker Hub and GHCR. For example, `scope deploy --repository docker.io/YOUR_NAMESPACE/my-model --gpu-count 2` registers a two-GPU deployment. Replace the namespace with your lowercase Docker Hub name and approve the printed digest on the runner.
+
 ## Commands
 
 | Command | Behavior |
@@ -74,3 +76,5 @@ The local CLI uses the updated API and database migration. For other installatio
 ### Retrying a run
 
 The CLI prints a request ID before submitting. If the connection drops, repeat your original command with the same `--request-id` to retrieve the job. In automation, choose a unique ID for each intended run and persist it before calling the CLI. Reusing it with different input returns HTTP 409.
+
+Set `gpuCount: 2` in `scope.yaml` or run `scope deploy --gpu-count 2` to request two GPUs on one machine. The command-line option overrides the file. An existing deployment keeps its configured count when both are omitted. New deployments default to one GPU. Paired non-AWS runners require the configured whole-node GPU count.

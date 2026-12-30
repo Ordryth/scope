@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { ApiError, client, type Deployment } from './api.js';
 import { readConfig, repositoryFor, repositoryPattern } from './config.js';
 import { clean } from './jobs.js';
-import { gpu, project } from './project.js';
+import { gpu, gpuCount, project } from './project.js';
 
 async function command(bin: string, args: string[], password?: Buffer, capture = false): Promise<Buffer> {
   const child = spawn(bin, args, {
@@ -29,10 +29,12 @@ async function command(bin: string, args: string[], password?: Buffer, capture =
     );
   });
 }
-export async function deploy(options: { gpu?: string; repository?:string; connection?:string }, execute = command) {
+export async function deploy(options: { gpu?: string; gpuCount?: number; repository?:string; connection?:string }, execute = command) {
   const spec = await project();
   const choice = gpu.safeParse(options.gpu ?? spec.gpu);
   if (!choice.success) throw new Error('Unknown GPU. Choose ' + gpu.options.join(', ') + '.');
+  const count = gpuCount.optional().safeParse(options.gpuCount ?? spec.gpuCount);
+  if (!count.success) throw new Error('GPU count must be a whole number between 1 and 256.');
   const dockerfile = resolve(spec.container.dockerfile);
   if (!(await stat(dockerfile).catch(() => undefined))?.isFile())
     throw new Error('Dockerfile not found: ' + dockerfile);
@@ -40,9 +42,9 @@ export async function deploy(options: { gpu?: string; repository?:string; connec
   const identity = await api.me();
   const repo = options.repository ?? repositoryFor(await readConfig(), api.origin) ?? identity.ecrRepository;
   const parsed = repo && repositoryPattern.exec(repo);
-  const remoteRegistry = repo && /^(?:[a-z0-9-]+-docker\.pkg\.dev\/[a-z0-9-]+\/[a-z0-9-]+|[a-z0-9]+\.azurecr\.io)\/[a-z0-9]+(?:[._/-][a-z0-9]+)*$/.test(repo);
+  const remoteRegistry = repo && /^(?:[a-z0-9-]+-docker\.pkg\.dev\/[a-z0-9-]+\/[a-z0-9-]+|[a-z0-9]+\.azurecr\.io|(?:docker\.io|ghcr\.io)\/[a-z0-9]+(?:[._-][a-z0-9]+)*)\/[a-z0-9]+(?:[._/-][a-z0-9]+)*$/.test(repo);
   if (!parsed && !remoteRegistry)
-    throw new Error('Supply an ECR, Artifact Registry or ACR image repository using --repository.');
+    throw new Error('Supply an ECR, Artifact Registry, ACR, Docker Hub or GHCR image path using --repository.');
   const existing = await api.find(spec.name);
   const image = repo + ':model-' + randomUUID();
   console.log('Building ' + spec.name + ' for linux/amd64');
@@ -74,6 +76,7 @@ export async function deploy(options: { gpu?: string; repository?:string; connec
     name: spec.name,
     containerImage: pinnedImage,
     gpuType: choice.data === 'a100' ? 'a100-40gb' : choice.data,
+    ...(count.data !== undefined && { gpuCount: count.data }),
     timeoutSeconds: spec.timeout,
     minWorkers: spec.scaling.min,
     maxWorkers: spec.scaling.max,

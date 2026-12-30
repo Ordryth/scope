@@ -32,6 +32,7 @@
 !deploy/
 !deploy/marketplace/
 !deploy/marketplace/pools.example.json
+!deploy/marketplace/spot.md
 !deploy/provider-runner/
 !deploy/provider-runner/RUNNER.md
 

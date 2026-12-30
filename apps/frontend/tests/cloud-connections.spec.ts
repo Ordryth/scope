@@ -29,7 +29,7 @@ test('operator-managed API allows a setup draft without registering an account',
   }
   await page.getByRole('button', { name: 'Set up Amazon Web Services' }).click();
   await page.getByLabel('Connection name').fill('Training');
-  await page.getByLabel('IAM role ARN').fill('arn:aws:iam::123456789012:role/scope-batch');
+  await page.getByLabel('IAM role ARN').fill('arn:aws:iam::123456789012:role/scope-customer/scope-batch');
   await page.getByLabel('Region', { exact: true }).fill('us-east-1');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download setup draft' }).click();
@@ -101,7 +101,7 @@ test('proposed API verifies an account, binds job billing and disconnects', asyn
   await page.getByRole('button', { name: 'Set up Amazon Web Services' }).click();
   await expect(page.getByText('Use external ID lab-123.')).toBeVisible();
   await page.getByLabel('Connection name').fill('Training');
-  await page.getByLabel('IAM role ARN').fill('arn:aws:iam::123456789012:role/Scope');
+  await page.getByLabel('IAM role ARN').fill('arn:aws:iam::123456789012:role/scope-customer/Scope');
   await page.getByLabel('Region', { exact: true }).fill('us-east-1');
   await page.getByRole('button', { name: 'Add connection' }).click();
   await expect(page.getByText('pending', { exact: true })).toBeVisible();
@@ -118,3 +118,41 @@ test('proposed API verifies an account, binds job billing and disconnects', asyn
   await page.getByRole('button', { name: 'Confirm disconnect' }).click();
   await expect(page.getByText('Choose a provider below to add your first account.')).toBeVisible();
 });
+
+for (const [provider, name, region] of [
+  ['gcp','Google Cloud','us-central1'], ['azure','Microsoft Azure','eastus'],
+  ['coreweave','CoreWeave','US-EAST-04'], ['lambda','Lambda','us-west-1'],
+]) {
+  test('downloads the pairing and pool configuration for ' + name, async ({page}) => {
+    await session(page);
+    let created = false;
+    const record = {id:'conn_'+provider,name:'GPU runner',provider,region,status:'pending',account:'GPU runner'};
+    await page.route('**/v1/cloud-connections', r => {
+      if (r.request().method() === 'POST') {
+        expect(r.request().postDataJSON()).toEqual({name:record.name,provider,region,configuration:{}});
+        created = true;
+        return r.fulfill({status:201,json:{...record,pairing:{provider,region,token:'fixture'}}});
+      }
+      return r.fulfill({json:{connections:created?[record]:[],canRouteJobs:true,supportedProviders:[provider]}});
+    });
+    await page.route('**/v1/cloud-connections/'+record.id+'/runner-config',
+      r=>r.fulfill({json:{pool:{provider,region},hourlyMicros:null}}));
+    await page.goto('/settings/cloud-connections');
+    await page.getByRole('button',{name:'Set up '+name}).click();
+    await page.getByLabel('Connection name').fill(record.name);
+    await page.getByLabel('Region',{exact:true}).fill(region);
+    const pair = page.waitForEvent('download');
+    await page.getByRole('button',{name:'Add connection'}).click();
+    expect((await pair).suggestedFilename()).toBe('pairing.json');
+    const modal = page.getByRole('dialog');
+    const config = page.waitForEvent('download');
+    await modal.getByRole('button',{name:'Download runner.json'}).click();
+    const file = await config;
+    expect(file.suggestedFilename()).toBe('runner.json');
+    const stream = await file.createReadStream(), chunks = [];
+    for await (const chunk of stream!) chunks.push(chunk);
+    expect(JSON.parse(Buffer.concat(chunks).toString()).pool).toEqual({provider,region});
+    await modal.getByRole('button',{name:'Done'}).click();
+    await expect(page.getByRole('row').filter({hasText:record.name}).getByText('Download runner.json')).toBeVisible();
+  });
+}

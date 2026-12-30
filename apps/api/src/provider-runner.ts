@@ -13,10 +13,16 @@ import { pollCloud, type SavedSpec } from './market/lifecycle.js';
 import { objectKey, runSpec } from './market/launcher.js';
 import { runnerProfile, runnerProviders } from './services/runner-jobs.js';
 
+const args = process.argv.slice(2);
+const checkOnly = args[0] === '--check';
+if (checkOnly) args.shift();
 const read = (path: string) => JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''));
 const pair = z.object({origin:z.string().url().startsWith('https://'),connectionId:z.string().uuid(),
-  token:z.string().regex(/^scp_runner_[A-Za-z0-9_-]{43}$/),provider:runnerProviders,region:z.string()}).parse(read(process.argv[2]??'pairing.json'));
-const config = z.object({pool:remotePool,hourlyMicros:z.number(),vram:z.number(),trustedImages:z.array(z.string())}).parse(read(process.argv[3]??'runner.json'));
+  token:z.string().regex(/^scp_runner_[A-Za-z0-9_-]{43}$/),provider:runnerProviders,region:z.string()}).parse(read(args[0]??'pairing.json'));
+const configFile = read(args[1] ?? 'runner.json');
+if (JSON.stringify(configFile).includes('YOUR_') || configFile?.hourlyMicros == null)
+  throw Error('Edit runner.json before starting. Replace YOUR_ placeholders and set hourlyMicros to the USD rate per GPU-hour multiplied by 1,000,000.');
+const config = z.object({pool:remotePool,hourlyMicros:z.number(),vram:z.number(),trustedImages:z.array(z.string())}).parse(configFile);
 const pool=config.pool;
 if(pool.spot || pool.provider!==pair.provider || pool.region!==pair.region) throw Error('Configure an on-demand pool matching the pairing file.');
 const profile = runnerProfile.parse({provider:pool.provider,region:pool.region,instanceType:pool.instanceType,gpu:pool.gpu,
@@ -33,9 +39,25 @@ async function post(path:string,body:unknown) {
 async function checkProvider() {
   if(pool.provider==='gcp') return (await gcpCapacity(pool))!=='unavailable';
   if(pool.provider==='azure') return (await azurePoolCapacity(pool))!=='unavailable';
-  if(pool.provider==='coreweave'){await coreweaveCapacity(pool);return true;}
+  if(pool.provider==='coreweave') return (await coreweaveCapacity(pool))!=='unavailable';
   const res=await json<{data:Record<string,{regions_with_capacity_available:{name:string}[]}>}>(lambdaApi+'/instance-types',{headers:lambdaHeaders()});
   return !!res.data[pool.instanceType]?.regions_with_capacity_available.some(r=>r.name===pool.region);
+}
+if (checkOnly) {
+  try {
+    if (!await checkProvider()) throw Error('pool unavailable');
+  } catch {
+    throw Error('Could not verify the ' + pool.provider + ' pool in ' + pool.region +
+      '. Check the provider identity, region, GPU type and pool in runner.json.');
+  }
+  try {
+    const key = 'scope-runner-check/' + pair.connectionId;
+    await Promise.all([artifactUrl(pool, key), artifactUrl(pool, key, true)]);
+  } catch {
+    throw Error('Output URL signing failed. Check the configured storage account, bucket and signing permissions.');
+  }
+  console.info('Verified pool configuration and output URL signing for', pool.provider, 'in', pool.region);
+  process.exit(0);
 }
 const taskSchema=z.object({jobId:z.string().uuid(),spec:runSpec,state:z.string(),cancel:z.boolean(),download:z.boolean(),profile:runnerProfile});
 if(!process.env.DATABASE_URL)throw Error('Set DATABASE_URL to a dedicated local runner database.');

@@ -19,6 +19,7 @@ const pool = z.object({ gpu: z.enum(['t4','l4','a10g', 'a100-40gb', 'a100-80gb',
   queue: z.string().min(1), definition: z.string().min(1), dispatch: z.string().min(1) });
 export const configSchema = z.object({ region: z.string(), registry: z.string(), repository: z.string().optional(), bucket: z.string(), logGroup: z.string(),
   callbackQueue: z.string().url(), callbackEndpoint: z.string().url(),
+  spotCheckpointRecovery: z.boolean().optional(),
   firstJobImage:z.string().max(512).regex(/^[^\s@]+@sha256:[a-f0-9]{64}$/).nullish(),
   trustedImages:z.array(z.string()).optional(),
   pools: z.array(pool).nonempty() });
@@ -51,7 +52,7 @@ export class AwsProvider implements ComputeProvider {
   private readonly sfn: SFNClient;
   private readonly cloudwatch: CloudWatchLogsClient;
   private readonly sqs: SQSClient;
-  private readonly s3: S3Client;
+  readonly s3: S3Client;
   constructor(readonly config: Config, readonly callbackOrigin?: string, private readonly credentials?: import('@aws-sdk/client-batch').BatchClientConfig['credentials']) {
     const options = { region: config.region, maxAttempts: 3, ...(credentials ? {credentials} : {}) };
     this.sqs = new SQSClient(options);

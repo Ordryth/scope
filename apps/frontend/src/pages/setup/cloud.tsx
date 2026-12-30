@@ -60,7 +60,7 @@ export default function CloudGuide() {
       <p>Run from the extracted folder. Review the plan before applying. For an existing stack, update its source and use its existing Terraform state and settings.</p>
       <CopyCode label="Copy stack commands" code={'aws sts get-caller-identity\nterraform -chdir=deploy/terraform init\n' + plan} />
       <h3>2. Publish the launcher and the CUDA example</h3>
-      <p>These tags match a new dev stack. On existing stacks, use the configured launcher tags and a new model tag when publishing a different build. Save the full repository and digest printed by the last command.</p>
+      <p>These tags match a new dev stack. For an existing stack, publish changed images under new tags, then set worker_image_tag and additional_gpu_worker_tag to the new launcher tag before applying. Save the full repository and digest printed by the last command.</p>
       <CopyCode label="Copy image commands" code={publish} />
       <h3>3. Approve the example for your workspace</h3>
       <p>Open <Link className="link" href="/settings/cloud-connections">Cloud connections</Link> and choose AWS to see the trusted principal and workspace external ID. In deploy/terraform/customer.auto.tfvars, fill in the values below. If you already have customer_trust configured, extend its approved list and preserve existing entries.</p>
@@ -74,7 +74,7 @@ export default function CloudGuide() {
     {paired.map(p => <section id={p.id} key={p.id}>
       <h2>{p.name}</h2>
       <p>{p.prepare}</p><p>{p.configure}</p>
-      <p><a className="link" href="#pairing">Pair and start the runner</a> with the {p.id} pool from the archive.</p>
+      <p><a className="link" href="#pairing">Pair and start the runner</a> with the configuration file from Cloud connections.</p>
       <h3>Troubleshooting</h3><p>{p.troubleshoot}</p>
     </section>)}
     <section id="pairing">
@@ -82,12 +82,14 @@ export default function CloudGuide() {
       <ol>
         <li>Open <Link className="link" href="/settings/cloud-connections">Cloud connections</Link>. Add your provider and region. Save the one-time pairing.json file privately on the runner host.</li>
         <li>Install Node 22 and pnpm 8.15.9. Provide a separate persistent PostgreSQL 15 database for this runner. Set DATABASE_URL in its environment.</li>
-        <li>Use RUNNER.md and deploy/marketplace/pools.example.json from the download to create runner.json. Set spot to false, fill in the provider values above, and list each approved model by registry digest in trustedImages. Set cards to the whole-node count, vram to GB per card, and hourlyMicros to USD per GPU-hour multiplied by one million.</li>
+        <li>Download runner.json from the new connection. It includes an on-demand pool template for your provider and region. Replace the example pool settings with your actual resources, and list each approved model by registry digest in trustedImages. Set cards to the whole-node count, vram to GB per card, and hourlyMicros to USD per GPU-hour multiplied by one million.</li>
       </ol>
-      <CopyCode label="Copy runner commands" code={'pnpm install --frozen-lockfile\npnpm -r --filter @scope/api... run build\npnpm --filter @scope/db migrate\nnode apps/api/dist/provider-runner.js /private/path/pairing.json runner.json'} />
-      <p>Replace the pairing file path before starting. Keep the process running under a supervisor and reuse its database after a restart. Test the connection, deploy an approved image with the matching GPU and card count, and select the connection to estimate and run it.</p>
+      <CopyCode label="Copy runner commands" code={'pnpm install --frozen-lockfile\npnpm -r --filter @scope/api... run build\nnode apps/api/dist/provider-runner.js --check /private/path/pairing.json runner.json\npnpm --filter @scope/db migrate\nnode apps/api/dist/provider-runner.js /private/path/pairing.json runner.json'} />
+      <p>Replace the pairing file path before starting. The --check command verifies the provider pool and output URL signing without launching a GPU. Keep the process running under a supervisor and reuse its database after a restart. Test the connection, deploy an approved image with the matching GPU and card count, and select the connection to estimate and run it.</p>
       <p>If the runner is offline, check outbound HTTPS, provider credentials, database access and the last capacity check. Keep it online to reconcile jobs and refresh output links.</p>
       <Link className="link" href="/setup/cli">Install and connect the CLI</Link>
+      <p>From the model project, use a repository your runner can pull from. Replace the repository, GPU, card count, model name and connection ID with your values. Approve the digest printed by deploy in trustedImages and restart the runner before estimating.</p>
+      <CopyCode label="Copy paired GPU commands" code={'scope connections\nscope deploy --repository docker.io/YOUR_NAMESPACE/my-model --gpu l4 --gpu-count 1\nscope estimate my-model --connection CONNECTION_ID\nscope run my-model --connection CONNECTION_ID --no-spot --wait'} />
     </section>
   </article>;
 }

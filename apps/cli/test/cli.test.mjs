@@ -130,10 +130,15 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
       if (args[1] === 'imagetools') return Buffer.from('Name: ' + args.at(-1) + '\nDigest:    ' + (deployment ? 'sha256:' + 'b'.repeat(64) : approvedDigest) + '\n');
       return Buffer.from(bin === 'aws' ? 'token' : '');
     };
-    await deploy({ gpu: 'a100' }, execute);
+    await assert.rejects(deploy({ gpuCount: 1.5 }, execute), /GPU count/);
+    assert.equal(invocations.length, 0);
+    await writeFile(join(dir, 'scope.yaml'), (await readFile(join(dir, 'scope.yaml'), 'utf8')) + '\ngpuCount: 2\n');
+    await deploy({ gpu: 'a100', gpuCount: 4 }, execute);
+    assert.equal(deployment.gpuCount, 4);
     assert.equal(deployment.gpuType, 'a100-40gb');
     const firstImage = deployment.containerImage;
     await deploy({}, execute);
+    assert.equal(deployment.gpuCount, 2);
     assert.equal(firstImage, repo + '@' + approvedDigest);
     assert.deepEqual(approvals, [firstImage, repo + '@sha256:' + 'b'.repeat(64)]);
     assert.equal(deployment.containerImage, approvals[1]);
@@ -147,6 +152,13 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
         ['docker', 'push'],
       ],
     );
+    for (const repository of ['docker.io/scope-test/model','ghcr.io/scope-test/model','eastus.azurecr.io/model','us-west1-docker.pkg.dev/test-project/models/test']) {
+      invocations.length = 0;
+      await deploy({repository}, execute);
+      assert.match(deployment.containerImage, /@sha256:[0-9a-f]{64}$/);
+      assert.equal(deployment.containerImage.split('@')[0], repository);
+      assert(invocations.every(call => call[0] === 'docker'));
+    }
     const writes = requests.filter((r) => r.startsWith('PATCH')).length;
     await assert.rejects(deploy({}, async () => Buffer.from('sha256:invalid')), /manifest digest/);
     await assert.rejects(

@@ -10,7 +10,7 @@ import { clean, input, logs, monthRange, run } from './jobs.js';
 
 const cli = new Command('scope')
   .description('Deploy containers and run GPU jobs with SCOPE')
-  .version('0.2.1')
+  .version('0.3.0')
   .showHelpAfterError()
   .showSuggestionAfterError();
 function identity(me: Identity) {
@@ -75,7 +75,8 @@ cli
   .command('deploy')
   .description('Build and push the project image, then create or update the deployment')
   .option('--gpu <type>', 'Override the GPU in scope.yaml')
-  .option('--repository <image-path>', 'Target ECR, Artifact Registry or ACR repository')
+  .option('--gpu-count <count>', 'Number of GPUs on one machine (1–256)', Number)
+  .option('--repository <image-path>', 'Target ECR, Artifact Registry, ACR, Docker Hub or GHCR image path')
   .option('--connection <id>', 'Check image approval on this workspace connection')
   .action((options) => deploy(options));
 

@@ -40,7 +40,7 @@ export function buildServer(ready: () => Promise<void>, services?: Services) {
     let active: Promise<void> | undefined;
     const report = () => app.log.warn('Queue synchronization deferred');
     const timer = setInterval(() => {
-      active ??= Promise.all([reconcileJobs(services.db, services.queue, report), services.market && schedule(services.db,services.market,report), services.market && pruneCheckpoints(services.db), services.market && pollCloud(services.db, e => app.log.warn({error:e instanceof Error ? e.name : 'unknown'},'Cloud reconciliation deferred')), (services.aws || process.env.SCOPE_TRUSTED_PRINCIPAL) && pollBatch(services.db, services.aws,
+      active ??= Promise.all([reconcileJobs(services.db, services.queue, report), (market || process.env.SCOPE_TRUSTED_PRINCIPAL) && schedule(services.db,market,report), (market || process.env.SCOPE_TRUSTED_PRINCIPAL) && pruneCheckpoints(services.db), services.market && pollCloud(services.db, e => app.log.warn({error:e instanceof Error ? e.name : 'unknown'},'Cloud reconciliation deferred')), (services.aws || process.env.SCOPE_TRUSTED_PRINCIPAL) && pollBatch(services.db, services.aws,
         err => app.log.warn({ message: err instanceof Error ? err.message : 'unknown' }, 'Batch reconciliation deferred'))]).then(() => {}).catch(report).finally(() => { active = undefined; });
     }, 5000);
     timer.unref();

@@ -22,7 +22,7 @@ Use one dedicated on-demand GPU pool, one pairing and one persistent PostgreSQL 
    pnpm -r --filter @scope/api... run build
    ```
 
-2. Copy the object for your provider from `deploy/marketplace/pools.example.json` into the `pool` field of a new `runner.json`. Replace every placeholder. Use `spot: false`. Set the approved model image by immutable digest. Set `vram` to memory per GPU and `hourlyMicros` to your on-demand USD rate per GPU-hour multiplied by one million. For a four-GPU node at $8/hour, enter 2000000. The hosted estimate is a timeout ceiling at this configured rate.
+2. Choose **Download runner.json** for your saved connection. The draft includes your provider and region. For offline setup, copy your provider’s example from `deploy/marketplace/pools.example.json` into the `pool` field. Replace every placeholder. Use `spot: false`. Set the approved model image by immutable digest. Set `vram` to memory per GPU and `hourlyMicros` to your on-demand USD rate per GPU-hour multiplied by one million. For a four-GPU node at $8/hour, enter 2000000. The hosted estimate is a timeout ceiling at this configured rate.
 
    ```json
    {
@@ -51,11 +51,12 @@ Use one dedicated on-demand GPU pool, one pairing and one persistent PostgreSQL 
 
    ```sh
    export DATABASE_URL='postgresql://USER:PASSWORD@HOST:5432/scope_runner'
+   node apps/api/dist/provider-runner.js --check /private/path/pairing.json runner.json
    pnpm --filter @scope/db migrate
    node apps/api/dist/provider-runner.js /private/path/pairing.json runner.json
    ```
 
-4. In the dashboard test the connection. Create a deployment with the approved image, GPU type and whole-node card count. Select this connection when estimating and submitting. A successful run produces a download link and a workspace usage record. Queue and execution time depend on provider capacity. Confirm your first real job against your provider console.
+4. The `--check` command reads provider inventory and checks output URL signing without provisioning a GPU. The polling command pairs the runner. In the dashboard test the connection. Create a deployment with the approved image, GPU type and whole-node card count. Select this connection when estimating and submitting. A successful run produces a download link and a workspace usage record. Queue and execution time depend on provider capacity. Confirm your first real job against your provider console.
 
 Keep the runner online to execute jobs, reconcile cancellations, release resources and renew download links. Run it under a process supervisor. Reuse the same database after a restart. If a runner is lost during a job, inspect the provider console for remaining resources. To replace credentials or infrastructure, finish active work and pair a new connection with its own database. AWS continues to use the native IAM role connection.
 For the CLI, build the included client with `pnpm --filter @scope/cli build`. Use `scope connections` to find an ID, then `scope estimate MODEL --connection ID` or `scope run MODEL --connection ID --wait`.

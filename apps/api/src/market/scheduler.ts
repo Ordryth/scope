@@ -14,6 +14,7 @@ import {
 } from '@scope/db';
 import { ApiError, jobOptions } from '@scope/shared';
 import type { Market } from './config.js';
+import { recoverConnected } from '../services/connected-submit.js';
 import { quote } from './router.js';
 import { release } from './executors.js';
 import type { SavedSpec } from './lifecycle.js';
@@ -260,7 +261,7 @@ export async function place(tx: Tx, j: Job, plan: Plan, market: Market, initial 
     .set({ nextAt: null, sweepAt: c.estimate.isSpot || previous ? new Date(Date.now() + 30000) : null })
     .where(eq(jobPlans.jobId, j.id));
 }
-export async function schedule(db: Database, market: Market, report: (e: unknown) => void) {
+export async function schedule(db: Database, market: Market | undefined, report: (e: unknown) => void) {
   const expired = await db
     .select({ id: jobs.id })
     .from(jobPlans)
@@ -288,7 +289,8 @@ export async function schedule(db: Database, market: Market, report: (e: unknown
   const due = await db
     .select({ id: jobPlans.jobId })
     .from(jobPlans)
-    .where(lte(jobPlans.nextAt, new Date()))
+    .innerJoin(jobs, eq(jobs.id, jobPlans.jobId))
+    .where(and(lte(jobPlans.nextAt, new Date()), market ? undefined : sql`${jobs.connectionId} is not null`))
     .orderBy(asc(jobPlans.nextAt))
     .limit(25);
   for (const { id } of due) {
@@ -297,7 +299,10 @@ export async function schedule(db: Database, market: Market, report: (e: unknown
         const [j] = await tx.select().from(jobs).where(eq(jobs.id, id)).for('update', { skipLocked: true });
         if (!j || !['pending', 'interrupted'].includes(j.status)) return;
         const [p] = await tx.select().from(jobPlans).where(eq(jobPlans.jobId, id)).for('update');
-        if (p?.nextAt && p.nextAt <= new Date()) await place(tx, j, p, market);
+        if (p?.nextAt && p.nextAt <= new Date()) {
+          if (j.connectionId) await recoverConnected(tx, j, p.deployment);
+          else if (market) await place(tx, j, p, market);
+        }
       });
     } catch (e) {
       report(e);

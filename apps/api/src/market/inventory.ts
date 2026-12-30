@@ -68,6 +68,7 @@ export async function coreweaveCapacity(p: Extract<RemotePool, { provider: 'core
       status: { allocatable: Record<string, string>; conditions: { type: string; status: string }[] };
     }[];
   };
+  if (!nodes.items.some(n => Number(n.status.allocatable['nvidia.com/gpu']) >= p.cards)) return 'unavailable';
   const ready = nodes.items.filter(
     (n) =>
       !n.spec.unschedulable &&

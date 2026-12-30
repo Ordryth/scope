@@ -54,10 +54,8 @@ export async function advanceBatchJob(db: Database, fallback: AwsProvider | unde
         const rate = await aws.spotRate(detail, job.placement.instanceType, job.placement.hostCards).catch(() => undefined);
         if (rate !== undefined && rate > 0) {
           hourlyMicros = rate;
-          if (!job.connectionId) {
-            await tx.update(spotAttempts).set({ hourlyMicros: rate })
-              .where(and(eq(spotAttempts.jobId, id), isNull(spotAttempts.endedAt)));
-          }
+          await tx.update(spotAttempts).set({ hourlyMicros: rate })
+            .where(and(eq(spotAttempts.jobId, id), isNull(spotAttempts.endedAt)));
           await tx.update(jobs).set({ placement: { ...job.placement, priceBasis: 'zonal-spot-history',
             pricePerHour: rate * cards / 1e6 } }).where(eq(jobs.id, id));
         }

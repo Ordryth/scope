@@ -82,7 +82,8 @@ function location(s: CheckpointStore): Location {
   if (s.provider === 'blob') return { provider: 'azure', bucket: s.bucket, storageAccount: s.account! };
   return { provider: 'aws', bucket: s.bucket, s3Region: s.region! };
 }
-export function checkpointReadUrl(s: CheckpointStore, key: string) {
+export function checkpointReadUrl(s: CheckpointStore, key: string, client?: S3Client) {
+  if (client) return getSignedUrl(client, new GetObjectCommand({ Bucket: s.bucket, Key: key }), { expiresIn: 86400 });
   return artifactUrl(location(s), key);
 }
 function checkpointS3(s: CheckpointStore) {
@@ -96,11 +97,11 @@ function blobContainer(s: CheckpointStore) {
     azureIdentity,
   ).getContainerClient(s.bucket);
 }
-export async function checkpointObjects(s: CheckpointStore, prefix: string) {
+export async function checkpointObjects(s: CheckpointStore, prefix: string, client?: S3Client) {
   const keys: string[] = [];
   if (s.provider === 's3') {
     for await (const page of paginateListObjectsV2(
-      { client: checkpointS3(s) },
+      { client: client ?? checkpointS3(s) },
       { Bucket: s.bucket, Prefix: prefix },
     ))
       for (const o of page.Contents ?? []) if (o.Key) keys.push(o.Key);
@@ -112,9 +113,9 @@ export async function checkpointObjects(s: CheckpointStore, prefix: string) {
   }
   return keys;
 }
-export async function removeCheckpoint(s: CheckpointStore, key: string) {
+export async function removeCheckpoint(s: CheckpointStore, key: string, client?: S3Client) {
   if (s.provider === 's3')
-    await checkpointS3(s).send(new DeleteObjectCommand({ Bucket: s.bucket, Key: key }));
+    await (client ?? checkpointS3(s)).send(new DeleteObjectCommand({ Bucket: s.bucket, Key: key }));
   else if (s.provider === 'gcs') await gcs.bucket(s.bucket).file(key).delete({ ignoreNotFound: true });
   else
     await blobContainer(s)

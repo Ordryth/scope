@@ -1,16 +1,18 @@
+import type { S3Client } from '@aws-sdk/client-s3';
+import { jobProvider } from '../services/connections.js';
 import { asc, eq, lte } from 'drizzle-orm';
 import { jobPlans, jobs, spotAttempts, type CheckpointStore, type Database } from '@scope/db';
 import { checkpointObjects, removeCheckpoint, checkpointReadUrl } from './artifacts.js';
 
 type Reader = Pick<Database, 'select'>;
-export async function checkpoints(db: Reader, org: string, id: string) {
+export async function checkpoints(db: Reader, org: string, id: string, client?: S3Client) {
   const attempts = await db.select().from(spotAttempts).where(eq(spotAttempts.jobId, id));
   const lists = await Promise.all(
     attempts
       .filter((a) => a.spot)
       .map(async (a) => {
         const prefix = ['checkpoints', org, id, a.id, ''].join('/');
-        return (await checkpointObjects(a.store, prefix)).flatMap((key) => {
+        return (await checkpointObjects(a.store, prefix, client)).flatMap((key) => {
           const m = /^checkpoint-(\d{13})\.tar\.gz$/.exec(key.slice(prefix.length));
           return m ? [{ key, store: a.store, ordinal: a.ordinal, stamp: Number(m[1]) }] : [];
         });
@@ -18,9 +20,9 @@ export async function checkpoints(db: Reader, org: string, id: string) {
   );
   return lists.flat().sort((a, b) => b.ordinal - a.ordinal || b.stamp - a.stamp);
 }
-export async function resumePoint(db: Reader, org: string, id: string) {
-  const [latest] = await checkpoints(db, org, id);
-  return latest ? { key: latest.key, url: await checkpointReadUrl(latest.store, latest.key) } : undefined;
+export async function resumePoint(db: Reader, org: string, id: string, client?: S3Client) {
+  const [latest] = await checkpoints(db, org, id, client);
+  return latest ? { key: latest.key, url: await checkpointReadUrl(latest.store, latest.key, client) } : undefined;
 }
 export async function pruneCheckpoints(db: Database) {
   const plans = await db
@@ -40,8 +42,11 @@ export async function pruneCheckpoints(db: Database) {
         if (!p?.sweepAt || p.sweepAt > new Date()) return;
         const [j] = await tx.select().from(jobs).where(eq(jobs.id, id));
         if (!j) return;
-        const list = await checkpoints(tx, j.orgId, id);
-        for (const old of list.slice(3)) await removeCheckpoint(old.store, old.key);
+        const customer = j.connectionId ? await jobProvider(tx, j) : undefined;
+        try {
+          const list = await checkpoints(tx, j.orgId, id, customer?.s3);
+          for (const old of list.slice(3)) await removeCheckpoint(old.store, old.key, customer?.s3);
+        } finally { customer?.close(); }
         await tx
           .update(jobPlans)
           .set({
@@ -67,4 +72,5 @@ export type WorkerCheckpoint = {
   interval: number;
   spot: boolean;
   resume?: string;
+  resumeKey?: string;
 };

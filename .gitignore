@@ -24,3 +24,5 @@ terraform.tfstate.d/
 !deploy/terraform/environments/prod.tfvars
 crash.log
 crash.*.log
+
+__pycache__/
