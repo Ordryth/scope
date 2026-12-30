@@ -7,7 +7,7 @@ export default function Home({ signedIn }: { signedIn: boolean }) {
   if (process.env.NEXT_PUBLIC_AUTH_MODE === 'session' && signedIn) return <Redirect href="/overview" />;
   return (
     <section className="home-intro" aria-labelledby="home-title">
-      <img src={brand.logo} alt={brand.name} width={182} height={52} />
+      <img src={brand.logo} alt={brand.name} width={185} height={44} />
       <h1 id="home-title">Find a GPU for your next job.</h1>
       <p>
         SCOPE is free. Compare GPU prices and run a container in your own cloud account.

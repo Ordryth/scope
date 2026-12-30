@@ -1,6 +1,6 @@
 export const brand = {
   name: 'SCOPE',
-  logo: '/scope-wordmark.webp',
+  logo: '/scope-wordmark.webp?v=cba9cab97c',
   accent: '#202020',
   hostedUrl: 'https://scope.imagica.co.in',
   links: [

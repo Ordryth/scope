@@ -55,8 +55,8 @@ function Logo() {
   return (
     <img
       src={brand.logo}
-      width={119}
-      height={34}
+      width={118}
+      height={28}
       alt={brand.name}
     />
   );
