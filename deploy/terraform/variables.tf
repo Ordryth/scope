@@ -34,7 +34,7 @@ variable "instance_types" {
   type    = list(string)
   default = ["g5.xlarge"]
   validation {
-    condition     = length(var.instance_types) == 1 && contains(["g4dn.xlarge", "g5.xlarge", "g5.12xlarge", "g6.xlarge", "g6e.xlarge", "p3.2xlarge", "p3dn.24xlarge", "g7.2xlarge", "g7e.2xlarge", "p4d.24xlarge", "p4de.24xlarge", "p5.48xlarge", "p5e.48xlarge", "p5en.48xlarge"], var.instance_types[0])
+    condition     = length(var.instance_types) == 1 && contains(["g4dn.xlarge", "g4dn.12xlarge", "g5.xlarge", "g5.12xlarge", "g6.xlarge", "g6e.xlarge", "p3.2xlarge", "p3dn.24xlarge", "g7.2xlarge", "g7e.2xlarge", "p4d.24xlarge", "p4de.24xlarge", "p5.48xlarge", "p5e.48xlarge", "p5en.48xlarge"], var.instance_types[0])
     error_message = "Each queue must have a single known instance type for GPU placement and metering."
   }
 }

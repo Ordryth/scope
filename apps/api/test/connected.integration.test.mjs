@@ -260,16 +260,21 @@ describe.skipIf(!process.env.DATABASE_URL)('customer-funded admission', () => {
     ['no fallback', {onDemandFallback:false,maxInterruptions:1}, 'interrupted', 'failed'],
     ['hourly cap', {maxPricePerHour:0.3,maxInterruptions:1}, 'interrupted', 'failed'],
     ['capacity wait', {spotOnly:true}, 'no-capacity', 'cancelled'],
+    ['disconnected account', {}, 'disconnect', 'failed'],
     ['model error', {}, 'model error', 'failed'],
   ])('%s respects the selected interruption and spending policy', async (_name,options,outcome,expected) => {
     spot.quota = true;
-    const detail = outcome === 'no-capacity' ? 'SCOPE spot capacity timeout' : outcome === 'interrupted' ? 'AWS Spot interruption' : 'model error';
+    const detail = outcome === 'no-capacity' ? 'SCOPE spot capacity timeout' : outcome === 'model error' ? 'model error' : 'AWS Spot interruption';
     vi.spyOn(AwsProvider.prototype,'status').mockResolvedValue({status:'FAILED',statusReason:detail});
     try {
       const submitted = await run(options), id = submitted.id.slice(4);
       await db.db.update(batchRuns).set({batchId:randomUUID(),nextPollAt:new Date(0)}).where(eq(batchRuns.jobId,id));
       await advanceBatchJob(db.db,undefined,id);
+      if(outcome === 'disconnect')
+        await db.db.update(cloudConnections).set({removedAt:new Date()}).where(eq(cloudConnections.id,conn.id));
       await schedule(db.db,undefined,e=>{throw e;});
+      if(outcome === 'disconnect')
+        expect((await service.get(org.id,submitted.id)).error).toMatch(/disconnected/);
       if(outcome === 'no-capacity') {
         expect((await service.get(org.id,submitted.id)).statusReason).toMatch(/Waiting for Spot/);
         await service.cancel(org.id,submitted.id);
@@ -278,6 +283,8 @@ describe.skipIf(!process.env.DATABASE_URL)('customer-funded admission', () => {
       expect(await db.db.select().from(spotAttempts).where(eq(spotAttempts.jobId,id))).toHaveLength(1);
     } finally {
       vi.restoreAllMocks(); spot.quota = false;
+      if(outcome === 'disconnect')
+        await db.db.update(cloudConnections).set({removedAt:null}).where(eq(cloudConnections.id,conn.id));
       await db.db.delete(usageRecords).where(eq(usageRecords.orgId,org.id));
       await db.db.delete(jobs).where(eq(jobs.orgId,org.id));
     }

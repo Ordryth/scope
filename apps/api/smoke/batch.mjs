@@ -40,7 +40,7 @@ try {
   await db.insert(apiKeys).values({ orgId: org.id, keyHash: hash, keyPrefix: 'sk_test_', scopes: ['*'],
     expiresAt: new Date(Date.now() + 3600000) });
   const dep = (await request('POST','deployments',{ name: 'CUDA verification', containerImage: process.env.SCOPE_SMOKE_IMAGE,
-    timeoutSeconds: 300, gpuType: 'a10g', gpuCount })).json();
+    timeoutSeconds: 300, gpuType: process.env.SCOPE_SMOKE_GPU_TYPE ?? 'a10g', gpuCount })).json();
   const input = { message: 'SCOPE GPU smoke test', workspace: org.id };
   const requestId = randomBytes(16).toString('hex');
   const submit = () => request('POST', 'jobs', { deploymentId: dep.id, input }, { 'idempotency-key': requestId });

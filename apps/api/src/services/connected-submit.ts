@@ -218,9 +218,12 @@ async function dispatchConnected(tx: Tx, aws: AwsProvider, { p, instance }: Pool
 
 /** Called with the job and plan locked. A connected job always uses its selected billing account. */
 export async function recoverConnected(tx: Tx, j: Job, d: Deployment) {
-  const c = await connection(tx, j.orgId, j.connectionId!, true);
+  // Serialize recovery admission with a concurrent disconnect or failed verification.
+  const [c] = await tx.select().from(cloudConnections)
+    .where(and(eq(cloudConnections.orgId, j.orgId), eq(cloudConnections.id, j.connectionId!)))
+    .for('share');
   const fail = (reason: string) => finishWaiting(tx, j, 'failed', reason);
-  if (c.removedAt || c.status !== 'verified') return fail('AWS connection disconnected or unverified during recovery');
+  if (!c || c.removedAt || c.status !== 'verified') return fail('AWS connection disconnected or unverified during recovery');
   const options = jobOptions.parse(j.options);
   const attempts = await tx.select().from(spotAttempts).where(eq(spotAttempts.jobId, j.id)).orderBy(desc(spotAttempts.ordinal));
   const previous = attempts[0];

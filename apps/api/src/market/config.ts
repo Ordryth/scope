@@ -31,6 +31,7 @@ export const gpuMemory: Record<string, number> = {
   'quadro-rtx-6000': 24,
 };
 export const awsShapes = {
+  'g4dn.12xlarge': ['t4', 4],
   'g4dn.xlarge': ['t4', 1],
   'g6e.xlarge': ['l40s', 1],
   'p3.2xlarge': ['v100-16gb', 1],

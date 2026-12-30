@@ -41,6 +41,7 @@ resource "aws_iam_role_policy" "monitor_jobs" {
 }
 locals {
   hardware = {
+    "g4dn.12xlarge" = { gpu = "t4", cards = 4, vram = 16 }
     "g4dn.xlarge"   = { gpu = "t4", cards = 1, vram = 16 }
     "g6e.xlarge"    = { gpu = "l40s", cards = 1, vram = 48 }
     "p3.2xlarge"    = { gpu = "v100-16gb", cards = 1, vram = 16 }
