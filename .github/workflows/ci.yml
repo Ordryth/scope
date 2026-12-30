@@ -32,16 +32,16 @@ jobs:
       DATABASE_URL: postgres://scope:scope@localhost:5432/scope_test
       REDIS_URL: redis://localhost:6379
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Verify local services bind to loopback by default
         run: |
           docker compose config --format json | jq -e '
             [.services.postgres, .services.redis, .services.adminer]
             | all(.ports | length > 0 and all(.host_ip == "127.0.0.1"))'
-      - uses: pnpm/action-setup@v2
+      - uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
         with:
           version: 8.15.9
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
           cache: pnpm
@@ -49,6 +49,8 @@ jobs:
       - run: pnpm db:generate
       - run: git diff --exit-code && test -z "$(git ls-files --others --exclude-standard packages/db/src/migrations)"
       - run: pnpm lint
+      - name: Verify GPU worker registry authorization
+        run: python3 -B -m unittest discover -s apps/worker/test -p 'test_*.py'
       - run: pnpm typecheck
       - run: pnpm build
       - name: Verify licenses in release artifacts
@@ -93,11 +95,11 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
         with:
           version: 8.15.9
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: pnpm

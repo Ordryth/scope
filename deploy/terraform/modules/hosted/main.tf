@@ -12,6 +12,12 @@ variable "gcp_billing_secret" {
 locals {
   name       = "${var.name}-web"
   task_trust = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }] })
+  request_limits = {
+    "ANY /v1/auth/login"                           = { rate = 10, burst = 25 }
+    "ANY /v1/auth/callback"                        = { rate = 10, burst = 25 }
+    "ANY /v1/runner/source.tar.gz"                 = { rate = 3, burst = 10 }
+    "ANY /v1/cloud-connections/{id}/runner-config" = { rate = 5, burst = 15 }
+  }
 }
 resource "aws_apigatewayv2_api" "web" {
   name          = local.name
@@ -24,6 +30,14 @@ resource "aws_apigatewayv2_stage" "default" {
   default_route_settings {
     throttling_burst_limit = 100
     throttling_rate_limit  = 50
+  }
+  dynamic "route_settings" {
+    for_each = local.request_limits
+    content {
+      route_key              = aws_apigatewayv2_route.limited[route_settings.key].route_key
+      throttling_burst_limit = route_settings.value.burst
+      throttling_rate_limit  = route_settings.value.rate
+    }
   }
 }
 resource "aws_security_group" "edge" {
@@ -103,13 +117,19 @@ resource "aws_apigatewayv2_integration" "web" {
   integration_uri        = aws_lb_listener.web.arn
   payload_format_version = "1.0"
   request_parameters = merge(
-    { "overwrite:path" = "$request.path" },
+    { "overwrite:path" = "$request.path", "overwrite:header.x-scope-client-ip" = "$context.identity.sourceIp" },
     local.custom_primary ? { "overwrite:header.x-scope-entry-domain" = "$context.domainName" } : {}
   )
 }
 resource "aws_apigatewayv2_route" "web" {
   api_id    = aws_apigatewayv2_api.web.id
   route_key = "$default"
+  target    = "integrations/${aws_apigatewayv2_integration.web.id}"
+}
+resource "aws_apigatewayv2_route" "limited" {
+  for_each  = local.request_limits
+  api_id    = aws_apigatewayv2_api.web.id
+  route_key = each.key
   target    = "integrations/${aws_apigatewayv2_integration.web.id}"
 }
 resource "aws_cognito_user_pool" "users" {
@@ -218,13 +238,14 @@ resource "aws_cloudwatch_log_group" "web" {
 }
 locals {
   env = {
-    API_HOST                = "0.0.0.0", API_PORT = "3001", PGHOST = aws_db_instance.web.address,
-    SCOPE_PUBLIC_ORIGIN     = local.public_origin,
-    SCOPE_API_BASE_URL      = local.public_origin,
-    SCOPE_TRUSTED_PRINCIPAL = aws_iam_role.api.arn,
-    SCOPE_OIDC_CLIENT_ID    = aws_cognito_user_pool_client.web.id,
-    SCOPE_OIDC_ISSUER       = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.users.id}",
-    REDIS_URL               = "rediss://${aws_elasticache_replication_group.web.primary_endpoint_address}:6379"
+    API_HOST                      = "0.0.0.0", API_PORT = "3001", PGHOST = aws_db_instance.web.address,
+    SCOPE_PUBLIC_ORIGIN           = local.public_origin,
+    SCOPE_TRUST_GATEWAY_CLIENT_IP = "true",
+    SCOPE_API_BASE_URL            = local.public_origin,
+    SCOPE_TRUSTED_PRINCIPAL       = aws_iam_role.api.arn,
+    SCOPE_OIDC_CLIENT_ID          = aws_cognito_user_pool_client.web.id,
+    SCOPE_OIDC_ISSUER             = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.users.id}",
+    REDIS_URL                     = "rediss://${aws_elasticache_replication_group.web.primary_endpoint_address}:6379"
   }
   logs = { logDriver = "awslogs", options = { "awslogs-group" = aws_cloudwatch_log_group.web.name, "awslogs-region" = var.region, "awslogs-stream-prefix" = "task" } }
   backend = {
@@ -234,6 +255,12 @@ locals {
   }
 }
 resource "aws_ecs_task_definition" "web" {
+  # Keep the previous revision available for rollback. AWS cannot scope
+  # DeregisterTaskDefinition to this task family.
+  skip_destroy = true
+  lifecycle {
+    create_before_destroy = true
+  }
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"

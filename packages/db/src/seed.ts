@@ -14,6 +14,9 @@ const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL is required');
 const key = process.env.SCOPE_SEED_API_KEY;
 if (key && !/^sk_test_[A-Za-z0-9_-]{20,128}$/.test(key)) throw new Error('Invalid development key format');
+if (key && (process.env.NODE_ENV === 'production' || process.env.SCOPE_OIDC_ISSUER)) {
+  throw new Error('Development API keys can only be seeded in a local development workspace');
+}
 const database = createDatabase(url);
 try {
   await database.db.transaction(async tx => {
@@ -21,6 +24,7 @@ try {
       await tx.insert(gpuPrices).values(rate).onConflictDoUpdate({ target: gpuPrices.gpuType, set: rate });
     }
     if (key) {
+      // Indexed lookup for a randomly generated bearer token, shared with API authentication.
       const keyHash = createHash('sha256').update(key).digest('hex');
       const [existing] = await tx.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.keyHash, keyHash));
       if (!existing) {

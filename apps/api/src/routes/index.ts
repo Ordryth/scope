@@ -1,4 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import rateLimit, { normalizeIP } from '@fastify/rate-limit';
+import { isIP } from 'node:net';
+import type { Redis } from 'ioredis';
 import type { AwsProvider } from '../services/aws-provider.js';
 import { organizations, users, type Database } from '@scope/db';
 import { and, eq } from 'drizzle-orm';
@@ -13,10 +16,22 @@ import { registerUsage } from './usage.js';
 import { registerDashboard } from './dashboard.js';
 import type { Market } from '../market/config.js';
 
-export interface Services { db: Database; queue: ReturnType<typeof createJobQueue>; aws?: AwsProvider; market?: Market }
+export interface Services { db: Database; queue: ReturnType<typeof createJobQueue>; rateLimitRedis?: Redis; aws?: AwsProvider; market?: Market }
 
 /** Register versioned endpoints under the caller's Fastify prefix. */
-export function registerRoutes(app: FastifyInstance, services: Services) {
+export async function registerRoutes(app: FastifyInstance, services: Services) {
+  const trustGateway = process.env.SCOPE_TRUST_GATEWAY_CLIENT_IP === 'true';
+  await app.register(rateLimit, {
+    global: false,
+    redis: services.rateLimitRedis,
+    nameSpace: 'scope:http-rate:',
+    timeWindow: '1 minute',
+    keyGenerator(request) {
+      // Only enable this in the private stack where API Gateway overwrites the header.
+      const client = trustGateway && request.headers['x-scope-client-ip'];
+      return normalizeIP(typeof client === 'string' && isIP(client) ? client : request.ip, 64);
+    },
+  });
   app.decorateRequest('orgId', '');
   app.decorateRequest('apiKeyId', '');
   app.decorateRequest('apiKeyName', '');

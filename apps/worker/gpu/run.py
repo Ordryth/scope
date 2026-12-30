@@ -10,12 +10,6 @@ import sys
 import tempfile
 import urllib.request
 
-from botocore.auth import SigV4Auth
-from botocore.awsrequest import AWSRequest
-import boto3
-import docker
-from docker.types import DeviceRequest, LogConfig
-
 
 def interrupt(signum, frame):
     raise RuntimeError("Worker interrupted or deployment timeout reached")
@@ -47,24 +41,35 @@ def inventory():
     return devices
 
 
-def pull(client, image):
-    # Docker Hub and this deployment's own ECR are the supported registries.
-    registry = os.environ["SCOPE_REGISTRY"]
+def pull(client, image, registry, aws):
+    first, slash, remainder = image.partition("/")
+    explicit_registry = bool(slash) and ("." in first or ":" in first or first == "localhost")
+    host = first if explicit_registry else "docker.io"
+    repository = remainder if explicit_registry else image
+    component = r"[a-z0-9]+(?:(?:[.]|_{1,2}|-+)[a-z0-9]+)*"
+    reference = rf"{component}(?:/{component})*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{{0,127}})?(?:@sha256:[a-f0-9]{{64}})?"
+    if not re.fullmatch(reference, repository):
+        raise ValueError("Invalid model image reference")
+
     auth = None
-    if image.startswith(registry + "/"):
-        entry = boto3.client("ecr").get_authorization_token()["authorizationData"][0]
+    if host != "docker.io":
+        if host != registry:
+            raise ValueError("Unsupported model registry")
+        entry = aws.client("ecr").get_authorization_token()["authorizationData"][0]
+        if entry["proxyEndpoint"] != "https://" + host:
+            raise ValueError("Configured registry does not match the ECR authorization endpoint")
         username, password = base64.b64decode(entry["authorizationToken"]).decode().split(":", 1)
         auth = {"username": username, "password": password}
-    else:
-        first = image.split("/")[0]
-        if "/" in image and first != "docker.io" and ("." in first or ":" in first or first == "localhost"):
-            raise ValueError("Unsupported model registry")
-        if not image.startswith("docker.io/"):
-            image = "docker.io/" + image
-    return client.images.pull(image, auth_config=auth)
+    return client.images.pull(host + "/" + repository, auth_config=auth)
 
 
 def run():
+    import boto3
+    import docker
+    from botocore.auth import SigV4Auth
+    from botocore.awsrequest import AWSRequest
+    from docker.types import DeviceRequest, LogConfig
+
     env = os.environ
     job = env["SCOPE_JOB_ID"]
     attempt = env["AWS_BATCH_JOB_ATTEMPT"]
@@ -76,7 +81,7 @@ def run():
         raise RuntimeError("Assigned hardware does not match requested pool")
     signal.alarm(spec["timeoutSeconds"])
     client = docker.from_env(timeout=60)
-    image = pull(client, spec["containerImage"])
+    image = pull(client, spec["containerImage"], env["SCOPE_REGISTRY"], boto3)
     variables = dict(spec["envVars"] or {})
     for key, value in data.items():
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):

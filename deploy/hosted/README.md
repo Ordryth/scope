@@ -29,6 +29,14 @@ terraform init -backend-config="bucket=$STATE_BUCKET" -backend-config="key=contr
 
 For Google Cloud prices, enable the Cloud Billing API in the Google Cloud project and restrict a Google API key to that API. Store the key in Secrets Manager in the hosted AWS region. In the release tfvars, set `gcp_billing_secret` to an object containing `arn`. Include `json_key` if the value is in a JSON field and `kms_key_arn` for a customer-managed encryption key. ECS injects the value into the API container at startup. After rollout, check `/v1/providers` for GCP feed status and `/v1/pricing` for regional offers. After changing the secret value, start a new ECS deployment to load it.
 
+## Release access
+
+Configure an AWS CLI profile for your IAM Identity Center release permission set with `aws configure sso --profile scope-release`. Start each release with `aws sso login --profile scope-release`. Set `AWS_PROFILE` for the ECR and Terraform commands above with `export AWS_PROFILE=scope-release` in a POSIX shell or `$env:AWS_PROFILE = 'scope-release'` in PowerShell. Verify the account and assumed role with `aws sts get-caller-identity` before applying a plan.
+
+For image releases, scope ECR pushes to the API and dashboard repositories, ECS registration and service updates to the hosted stack, and role passing to the two task roles for ECS. Terraform also needs refresh reads and access to its private state and lock. Grant infrastructure administration through a separate permission set. Terraform retains previous ECS task definitions for rollback. An infrastructure administrator can deregister unused revisions after checking running services and rollback targets.
+
+The private hosted stack applies shared API Gateway throttles to sign-in, callback and runner downloads. API Gateway overwrites `x-scope-client-ip` with the connection source IP. The API uses this address for per-client counters shared across replicas in Redis. Enable `SCOPE_TRUST_GATEWAY_CLIENT_IP` only behind an ingress that overwrites this header on every request and prevents direct access to the API. Self-hosted instances use the socket peer address by default.
+
 ## Use a custom dashboard domain
 
 1. Request a public ACM certificate for the hostname in the API Gateway region. Add ACM's validation CNAME at your authoritative DNS provider and keep it for certificate renewal. In Cloudflare, choose **DNS only**. Wait for ACM to report `ISSUED`.
