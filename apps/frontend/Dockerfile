@@ -6,10 +6,11 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/frontend/package.json apps/frontend/package.json
 COPY apps/cli/package.json apps/cli/package.json
 RUN pnpm --filter @scope/dashboard --filter @scope/cli install --frozen-lockfile
-COPY tsconfig.base.json ./
-COPY apps/cli/tsconfig.json apps/cli/LICENSE apps/cli/README.md apps/cli/
+COPY tsconfig.base.json LICENSE NOTICE BRAND-LICENSE.md ./
+COPY apps/cli/tsconfig.json apps/cli/LICENSE apps/cli/NOTICE apps/cli/README.md apps/cli/
 COPY apps/cli/src apps/cli/src
 COPY apps/frontend/scripts apps/frontend/scripts
+COPY apps/frontend/licenses apps/frontend/licenses
 COPY apps/frontend/next.config.mjs apps/frontend/tsconfig.json apps/frontend/postcss.config.js apps/frontend/tailwind.config.js apps/frontend/
 COPY apps/frontend/public apps/frontend/public
 COPY apps/frontend/src apps/frontend/src

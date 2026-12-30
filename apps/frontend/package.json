@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/package-cli.mjs && node scripts/dev.mjs",
-    "build": "node scripts/package-cli.mjs && next build",
+    "assets": "node scripts/package-cli.mjs && node scripts/package-notices.mjs",
+    "dev": "pnpm run assets && node scripts/dev.mjs",
+    "build": "pnpm run assets && next build",
     "preview": "next start -p 5173",
     "test:e2e": "playwright test",
     "start": "next start -p 5173",

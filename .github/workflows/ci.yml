@@ -46,6 +46,13 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
+      - name: Verify licenses in release artifacts
+        id: distributions
+        run: |
+          node apps/api/scripts/package-runner.mjs
+          node scripts/check-distributions.mjs
+          version=$(node -p "require('./apps/cli/package.json').version")
+          echo "cli=apps/frontend/public/downloads/scope-cli-$version.tgz" >> "$GITHUB_OUTPUT"
       - run: pnpm db:migrate
       - name: Seed a disposable dashboard workspace
         run: |
@@ -68,6 +75,14 @@ jobs:
           pnpm --filter @scope/dashboard test:e2e
       - name: Exercise local Docker execution and retries
         run: pnpm --filter @scope/worker test:docker
+      - name: Save the tested CLI for release
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: scope-cli
+          path: ${{ steps.distributions.outputs.cli }}
+          if-no-files-found: error
+          retention-days: 14
 
   macos:
     runs-on: macos-15

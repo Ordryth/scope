@@ -27,6 +27,8 @@
 !apps/worker/src/**
 
 !LICENSE
+!NOTICE
+!BRAND-LICENSE.md
 !apps/api/scripts/
 !apps/api/scripts/package-runner.mjs
 !deploy/
@@ -38,6 +40,9 @@
 
 !apps/cli/
 !apps/cli/package.json
+!apps/cli/LICENSE
+!apps/cli/NOTICE
+!apps/cli/README.md
 !apps/cli/tsconfig.json
 !apps/cli/src/
 !apps/cli/src/**

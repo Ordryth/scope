@@ -25,4 +25,10 @@ Include a regression test for behavior changes. Commit the root pnpm lockfile wh
 
 ## Open a pull request
 
-Describe the change, how to reproduce it and which checks you ran. Contributions use the project's Apache 2.0 license. Community participation follows the [code of conduct](CODE_OF_CONDUCT.md).
+Describe the change, how to reproduce it and which checks you ran. A repository maintainer reviews the change and merges it after resolving feedback and checking CI. Community participation follows the [code of conduct](CODE_OF_CONDUCT.md). Use the [private security reporting channel](SECURITY.md) for vulnerabilities.
+
+## Licensing contributions
+
+You retain copyright in your contributions. Software and documentation intentionally submitted for inclusion use Apache-2.0 under section 5 of the [project license](LICENSE), unless you explicitly state otherwise. Flag other terms before review. For third-party code, icons, fonts, or data, identify the upstream source, keep its copyright and license text, and include any required notices in the artifact that ships it.
+
+The [SCOPE Brand License](BRAND-LICENSE.md) explains how to refer to SCOPE and use its logo in forks, integrations, and independent services.

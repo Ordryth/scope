@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/Ordryth/scope/security/advisories/new
+    about: Send sensitive details directly to repository maintainers.
+  - name: Set up SCOPE or connect a cloud provider
+    url: https://github.com/Ordryth/scope/tree/main/docs
+    about: Find local development, CLI, and cloud runner guides.

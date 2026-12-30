@@ -13,3 +13,5 @@
 | Configure GPU pricing, routing, or checkpointing | [Marketplace](../deploy/marketplace/README.md) and [spot execution](../deploy/marketplace/spot.md) |
 | Provision an AWS Batch environment | [AWS infrastructure](../deploy/terraform/README.md) |
 | Host the dashboard and API | [Hosted workspaces](../deploy/hosted/README.md) |
+| Redistribute SCOPE or publish a project release | [Licensing and releases](releasing.md) |
+| Report a security issue privately | [Security policy](../SECURITY.md) |

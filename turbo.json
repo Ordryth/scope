@@ -30,12 +30,17 @@
         "$TURBO_ROOT$/apps/cli/package.json",
         "$TURBO_ROOT$/apps/cli/tsconfig.json",
         "$TURBO_ROOT$/apps/cli/README.md",
-        "$TURBO_ROOT$/apps/cli/LICENSE"
+        "$TURBO_ROOT$/apps/cli/LICENSE",
+        "$TURBO_ROOT$/apps/cli/NOTICE",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/NOTICE",
+        "$TURBO_ROOT$/BRAND-LICENSE.md"
       ],
       "outputs": [
         ".next/**",
         "!.next/cache/**",
-        "public/downloads/*.tgz"
+        "public/downloads/*.tgz",
+        "public/licenses/*.txt"
       ]
     },
     "test": {

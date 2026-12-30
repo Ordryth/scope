@@ -2,6 +2,8 @@
 
 Use Node.js 20 or newer. To install on a laptop, open the [SCOPE CLI setup guide](https://scope.imagica.co.in/setup/cli). It serves an installable package and provides commands for Windows, macOS, and Linux. You can browse GPU prices before signing in.
 
+Versioned packages are also available from [GitHub Releases](https://github.com/Ordryth/scope/releases). Download the CLI tarball and run `npm install --global ./scope-cli-<version>.tgz` in the download directory. Starting with 0.3.2, the package includes a project attribution notice alongside the Apache license.
+
 To develop the CLI from a SCOPE checkout, install the workspace, build the CLI, and link the `scope` executable:
 
 ```sh

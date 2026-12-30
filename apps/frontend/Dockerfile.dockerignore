@@ -9,6 +9,10 @@
 !apps/cli/tsconfig.json
 !apps/cli/README.md
 !apps/cli/LICENSE
+!apps/cli/NOTICE
+!LICENSE
+!NOTICE
+!BRAND-LICENSE.md
 !apps/cli/src/
 !apps/cli/src/**
 !apps/frontend/
@@ -24,7 +28,11 @@ apps/frontend/public/downloads/*
 !apps/frontend/public/downloads/scope-cli-0.2.0.tgz
 !apps/frontend/public/downloads/scope-cli-0.2.1.tgz
 !apps/frontend/public/downloads/scope-cli-0.3.0.tgz
+!apps/frontend/public/downloads/scope-cli-0.3.1.tgz
+apps/frontend/public/licenses/
 !apps/frontend/scripts/
 !apps/frontend/scripts/**
+!apps/frontend/licenses/
+!apps/frontend/licenses/**
 !apps/frontend/src/
 !apps/frontend/src/**

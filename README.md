@@ -6,7 +6,7 @@ SCOPE runs containerized GPU jobs in your own cloud account. Bring a container i
 
 **SCOPE is free to use.** You can sign in and run jobs without adding credits or a payment method. Local Docker runs have zero cloud cost. For cloud jobs, your provider bills your account directly. The dashboard and CLI show estimated compute costs at the provider rate.
 
-[GPU marketplace](https://scope.imagica.co.in/gpus) · [Open the dashboard](https://scope.imagica.co.in/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md)
+[GPU marketplace](https://scope.imagica.co.in/gpus) · [Open the dashboard](https://scope.imagica.co.in/) · [Documentation](docs/README.md) · [CLI releases](https://github.com/Ordryth/scope/releases) · [Contributing](CONTRIBUTING.md)
 
 ## Start developing
 
@@ -59,4 +59,8 @@ AWS Batch on A10G has been verified with a real GPU job. The other hosted connec
 - **Choose capacity** — [GPU marketplace and routing](deploy/marketplace/README.md) and [spot execution and checkpointing](deploy/marketplace/spot.md)
 - **Operate SCOPE** — [AWS Batch infrastructure](deploy/terraform/README.md) and [self-hosted dashboard and API](deploy/hosted/README.md)
 
-SCOPE is open source under the [Apache License 2.0](LICENSE). See the [contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md) to get involved.
+## License and community
+
+You can use SCOPE commercially, self-host it, modify it, and distribute forks under the [Apache License 2.0](LICENSE). Keep the license and applicable [attribution notices](NOTICE) when redistributing. The [SCOPE Brand License](BRAND-LICENSE.md) explains how to identify compatible tools, forks, and independently operated services. Third-party components retain their own licenses.
+
+Start with the [contributing guide](CONTRIBUTING.md) to propose a change or run the checks. The [code of conduct](CODE_OF_CONDUCT.md) covers participation. Send security concerns through the [private reporting channel](SECURITY.md).

@@ -89,4 +89,6 @@ Run `pnpm build` to type-check and build the application. Run `pnpm test:e2e` fo
 
 ## Branding and license
 
-Edit `src/lib/brand.ts` to change the product name, accent color, documentation and source links. The logo assets are in `public/`. The layout and theme tokens are in `src/styles/globals.css`. Fonts are self-hosted. Licensed under Apache 2.0.
+Edit `src/lib/brand.ts` to change the product name, accent color, documentation and source links. Logo assets are in `public/`. The [brand license](../../BRAND-LICENSE.md) covers how the marks may identify an independently hosted service. The software uses [Apache-2.0](../../LICENSE).
+
+Dashboard builds serve the project license, attribution, and brand terms at `/licenses/scope.txt`. The build also generates `/licenses/third-party.txt` from the installed production dependencies, including the upstream notices for the self-hosted Geist and IBM Plex Mono fonts and Lucide icons. Container base images and operating-system packages carry their own notices.

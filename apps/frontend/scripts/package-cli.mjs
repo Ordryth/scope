@@ -17,7 +17,7 @@ try {
     require.resolve('typescript/bin/tsc'), '-p', join(cli, 'tsconfig.json'),
     '--outDir', join(stage, 'dist'), '--sourceMap', 'false',
   ], { stdio: 'inherit' });
-  for (const file of ['package.json', 'README.md', 'LICENSE']) {
+  for (const file of ['package.json', 'README.md', 'LICENSE', 'NOTICE']) {
     copyFileSync(join(cli, file), join(stage, file));
   }
   execFileSync(process.execPath, [process.env.npm_execpath, 'pack'], { cwd: stage, stdio: 'inherit' });

@@ -15,7 +15,7 @@ function sources(path){
   }
 }
 try{
-  for(const file of ['LICENSE','pnpm-workspace.yaml','pnpm-lock.yaml','package.json','tsconfig.base.json','packages/db/drizzle.config.ts',
+  for(const file of ['LICENSE','NOTICE','BRAND-LICENSE.md','apps/cli/LICENSE','apps/cli/NOTICE','apps/cli/README.md','pnpm-workspace.yaml','pnpm-lock.yaml','package.json','tsconfig.base.json','packages/db/drizzle.config.ts',
     'apps/worker/gpu/checkpoint.py','deploy/marketplace/pools.example.json','deploy/marketplace/spot.md'])copy(file);
   for(const pkg of ['apps/api','apps/cli','packages/db','packages/core','packages/shared','packages/queue','packages/storage']){
     copy(pkg+'/package.json');copy(pkg+'/tsconfig.json');sources(pkg+'/src');
@@ -31,6 +31,9 @@ try{
       if (item.isFile() && item.name.endsWith('.tf')) copy(join(dir, item.name));
   }
   for (const name of ['gpu/Dockerfile','gpu/run.py','smoke/gpu/Dockerfile','smoke/gpu/smoke.py']) copy('apps/worker/'+name);
+  for (const context of ['gpu', 'smoke/gpu']) {
+    for (const notice of ['LICENSE', 'NOTICE']) copy(notice, 'apps/worker/'+context+'/'+notice);
+  }
   copy('deploy/provider-runner/RUNNER.md','RUNNER.md');
   mkdirSync('apps/api/dist',{recursive:true});
   execFileSync('tar',['-czf',resolve('apps/api/dist/provider-runner.tar.gz'),'-C',stage,'.']);
