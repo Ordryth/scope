@@ -38,6 +38,61 @@ output "dashboard_dns_target" {
   value = try(aws_apigatewayv2_domain_name.dashboard[0].domain_name_configuration[0].target_domain_name, null)
 }
 
+variable "dashboard_alias" {
+  description = "Optional alternate HTTPS hostname for the primary dashboard."
+  type        = object({ name = string, certificate_arn = string })
+  default     = null
+}
+resource "aws_apigatewayv2_domain_name" "alias" {
+  count       = var.dashboard_alias == null ? 0 : 1
+  domain_name = var.dashboard_alias.name
+  domain_name_configuration {
+    certificate_arn = var.dashboard_alias.certificate_arn
+    endpoint_type   = "REGIONAL"
+    security_policy = "TLS_1_2"
+  }
+  lifecycle {
+    precondition {
+      condition     = local.custom_primary && var.dashboard_alias.name != try(var.dashboard_domain.name, "")
+      error_message = "An alias requires a distinct primary dashboard hostname."
+    }
+  }
+}
+resource "aws_apigatewayv2_api_mapping" "alias" {
+  count       = length(aws_apigatewayv2_domain_name.alias)
+  domain_name = aws_apigatewayv2_domain_name.alias[count.index].domain_name
+  api_id      = aws_apigatewayv2_api.web.id
+  stage       = aws_apigatewayv2_stage.default.name
+}
+resource "aws_lb_listener_rule" "alias_redirect" {
+  count        = length(aws_apigatewayv2_domain_name.alias)
+  listener_arn = aws_lb_listener.web.arn
+  priority     = 5
+  condition {
+    http_header {
+      http_header_name = "x-scope-entry-domain"
+      values           = [var.dashboard_alias.name]
+    }
+  }
+  condition {
+    http_request_method { values = ["GET", "HEAD"] }
+  }
+  action {
+    type = "redirect"
+    redirect {
+      protocol    = "HTTPS"
+      host        = var.dashboard_domain.name
+      port        = "443"
+      path        = "/#{path}"
+      query       = "#{query}"
+      status_code = "HTTP_301"
+    }
+  }
+}
+output "dashboard_alias_dns_target" {
+  value = try(aws_apigatewayv2_domain_name.alias[0].domain_name_configuration[0].target_domain_name, null)
+}
+
 # Bookmarks and email sign-in must reach the canonical host before it sets
 # host-scoped cookies. Existing API clients and job callbacks keep their URLs.
 resource "aws_lb_listener_rule" "legacy_redirect" {

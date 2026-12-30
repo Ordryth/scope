@@ -54,9 +54,11 @@ Verify cookie forwarding through the deployed proxy. Use an invited staging user
 
 The homepage links to the public GPU marketplace and the workspace. Visitors can compare pricing without a key. Sign in to an existing workspace to deploy a container, review an estimate, and submit a job. Open workspace takes authenticated users to `/overview`.
 
-The overview has shortcuts to deployment creation, CLI setup, and cloud connections. **Find a page** (Ctrl/Cmd+K) searches destinations by task, including logs, costs, and keys. **Connect the CLI** displays commands for the current API and the expected organization ID. Workspace administrators can create a job-runner key there.
+The homepage and overview link to the public CLI setup guide at `/setup/cli`. It includes a CLI download and copyable terminal commands. The dashboard dev and build scripts compile and package `apps/cli` into `public/downloads/`. Workspace administrators can follow the guide to create a job-runner key. **Find a page** (Ctrl/Cmd+K) searches destinations by task, including CLI setup, logs, costs, and keys.
 
 ## Cloud connections API integration
+
+The public `/setup/cloud` guide provides shareable provider sections and the runner archive. The authenticated `/setup/first-job` walkthrough prepares an approved CUDA deployment on a selected AWS connection, requests its on-demand estimate, and submits the job after confirmation. Job details show elapsed execution time, metered cost, the output download, and a repeat command for connected runs with empty input.
 
 Open **Settings → Cloud connections** to prepare account details for AWS, Azure, Google Cloud, CoreWeave, or Lambda. With an API that returns 404 or 501 for the connections collection, the form exports a JSON setup draft for the operator. Drafts contain account identifiers and region. The dashboard keeps form input in memory until the dialog closes.
 

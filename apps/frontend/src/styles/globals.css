@@ -998,6 +998,27 @@ tbody tr:hover {
   border-radius: 6px;
 }
 
+.cli-guide { max-width: 800px; margin: 16px auto 60px; }
+.cli-guide header > p { max-width: 60ch; margin-top: 12px; font-size: 17px; color: var(--muted); }
+.cli-guide p { line-height: 1.6; }
+.cli-guide select { display: block; max-width: 100%; margin-top: 6px; }
+.cli-guide .image-digest { display: block; overflow-wrap: anywhere; margin: 10px 0; }
+.cli-guide section[id] { scroll-margin-top: 90px; }
+.provider-guide-nav { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 18px; }
+.cli-platform { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: 22px 0 4px; border-radius: 12px; background: var(--soft); }
+.cli-platform button { background: transparent; border-color: transparent; border-radius: 9px; }
+.cli-platform button[aria-pressed='true'] { background: var(--surface); border-color: var(--line); }
+.cli-guide > section, .cli-next { border-bottom: 1px solid var(--line); padding: 24px 0; }
+.cli-guide h2, .cli-next > summary { font-size: 21px; font-weight: 570; letter-spacing: -0.035em; }
+.cli-guide section > p, .cli-guide details > p { margin: 10px 0; }
+.cli-guide .code-example { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
+.cli-guide .code-example pre { margin: 8px 0 0; padding: 4px 2px; font: 13px/1.7 var(--mono); }
+.cli-guide summary { cursor: pointer; }
+.cli-alternative { margin-top: 16px; }
+.cli-job-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.cli-job-fields label { display: grid; gap: 5px; }
+.cli-job-fields input { width: 100%; }
+
 .market-page { min-width: 0; }
 .market-intro {
   display: flex;

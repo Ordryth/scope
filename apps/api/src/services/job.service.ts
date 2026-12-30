@@ -1,7 +1,7 @@
 import { organizations } from '@scope/db';
 import { submitConnected } from './connected-submit.js';
 import { and, asc, desc, eq, gt, lt, ne, sql } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AwsProvider } from './aws-provider.js';
 import { cloudRuns,jobPlans,runnerTasks } from '@scope/db';
 import type { Market } from '../market/config.js';
@@ -67,49 +67,69 @@ export async function reconcileJobs(db: Database, queue: Queue, onFailure: (err:
 
 /** Submit, query and cancel jobs scoped to their owning organization. */
 export function jobService(db: Database, queue: Queue, onFailure: (err: unknown) => void, aws?: AwsProvider, market?: Market) {
+  type Body = z.output<typeof submitRequest>;
+  type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+  async function create(tx: Tx, orgId: string, body: Body, requiresConnection: boolean) {
+    const [d] = await tx.select().from(deployments).where(and(eq(deployments.id, uuidPart(body.deploymentId)),
+      eq(deployments.orgId, orgId), ne(deployments.status, 'deleted'))).for('share');
+    if (!d) throw new ApiError('NOT_FOUND', 'Deployment not found');
+    if (d.status !== 'active') throw new ApiError('CONFLICT', 'Deployment is paused');
+    if (body.options.mode === 'spot' && !body.options.allowSpot) throw new ApiError('BAD_REQUEST', 'Spot mode requires allowSpot');
+    if(body.connectionId) return submitConnected(tx,orgId,d,body);
+    if(requiresConnection)throw new ApiError('CONFLICT','Connect and select a verified provider connection to run a job');
+    if (market && (aws || market.pools.length)) {
+      const id=randomUUID();
+      const [j]=await tx.insert(jobs).values({id,orgId,deploymentId:d.id,input:body.input,priority:body.priority,
+        options:body.options,executionMode:body.options.mode,webhookUrl:body.webhookUrl}).returning();
+      const [plan]=await tx.insert(jobPlans).values({jobId:id,deployment:d,
+        deadline:body.options.mode==='batch'?new Date(Date.now()+(body.options.withinSeconds ?? 86400)*1000):null}).returning();
+      await place(tx,j!,plan!,market,true);
+      return id;
+    }
+    if (body.options.spotOnly || body.options.mode==='batch' || body.options.allowedProviders || body.options.allowedRegions || body.options.maxPricePerHour !== undefined)
+      throw new ApiError('CONFLICT','Cloud marketplace execution is not configured');
+    if (body.options.maxCostUsd !== undefined) {
+      const options = await estimate(tx, d, body.input, body.options.allowSpot, aws);
+      const choice = body.options.mode === 'spot' ? 'cheapest' : body.options.mode;
+      if (options.estimates.find(e => e.option === choice)!.estimatedCostUsd > body.options.maxCostUsd)
+        throw new ApiError('CONFLICT', 'Estimated cost exceeds the job budget');
+    }
+    if (aws) {
+      if (body.options.mode === 'spot') throw new ApiError('CONFLICT', 'No Spot queue is configured');
+      const id = randomUUID();
+      const run = aws.prepare(id, d, body.input, body.priority);
+      const pool = aws.selectPool(d);
+      await tx.insert(jobs).values({ id, orgId, deploymentId: d.id, input: body.input, priority: body.priority,
+        executionMode: body.options.mode, options: body.options, webhookUrl: body.webhookUrl,
+        maxAttempts: 3, providerUsed: 'aws', regionUsed: aws.config.region, gpuTypeUsed: pool.gpu, executionGpuCount: d.gpuCount });
+      await tx.insert(batchRuns).values(run);
+      return id;
+    }
+    const [job] = await tx.insert(jobs).values({ orgId, deploymentId: d.id, input: body.input, priority: body.priority,
+      executionMode: body.options.mode, options: body.options, webhookUrl: body.webhookUrl }).returning({ id: jobs.id });
+    await tx.insert(queueOutbox).values({ jobId: job!.id });
+    return job!.id;
+  }
   return {
-    async submit(orgId: string, body: z.output<typeof submitRequest>) {
+    async submit(orgId: string, body: Body, submissionKey?: string) {
+      const hash = submissionKey ? createHash('sha256').update(JSON.stringify(body, (_key, value: unknown) => {
+        if (value && typeof value === 'object' && !Array.isArray(value))
+          return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+        return value;
+      })).digest('hex') : undefined;
       const id = await db.transaction(async tx => {
-        const [d] = await tx.select().from(deployments).where(and(eq(deployments.id, uuidPart(body.deploymentId)),
-          eq(deployments.orgId, orgId), ne(deployments.status, 'deleted'))).for('share');
-        if (!d) throw new ApiError('NOT_FOUND', 'Deployment not found');
-        if (d.status !== 'active') throw new ApiError('CONFLICT', 'Deployment is paused');
-        if (body.options.mode === 'spot' && !body.options.allowSpot) throw new ApiError('BAD_REQUEST', 'Spot mode requires allowSpot');
         const [org]=await tx.select({required:organizations.requiresConnection}).from(organizations).where(eq(organizations.id,orgId)).for('update');
-        if(body.connectionId) return submitConnected(tx,orgId,d,body);
-        if(org?.required)throw new ApiError('CONFLICT','Connect and select a verified provider connection to run a job');
-        if (market && (aws || market.pools.length)) {
-          const id=randomUUID();
-          const [j]=await tx.insert(jobs).values({id,orgId,deploymentId:d.id,input:body.input,priority:body.priority,
-            options:body.options,executionMode:body.options.mode,webhookUrl:body.webhookUrl}).returning();
-          const [plan]=await tx.insert(jobPlans).values({jobId:id,deployment:d,
-            deadline:body.options.mode==='batch'?new Date(Date.now()+(body.options.withinSeconds ?? 86400)*1000):null}).returning();
-          await place(tx,j!,plan!,market,true);
-          return id;
+        if (submissionKey) {
+          const [saved] = await tx.select({ id: jobs.id, hash: jobs.submissionHash }).from(jobs)
+            .where(and(eq(jobs.orgId, orgId), eq(jobs.submissionKey, submissionKey)));
+          if (saved) {
+            if (saved.hash !== hash) throw new ApiError('CONFLICT', 'This Idempotency-Key was already used for different job parameters.');
+            return saved.id;
+          }
         }
-        if (body.options.spotOnly || body.options.mode==='batch' || body.options.allowedProviders || body.options.allowedRegions || body.options.maxPricePerHour !== undefined)
-          throw new ApiError('CONFLICT','Cloud marketplace execution is not configured');
-        if (body.options.maxCostUsd !== undefined) {
-          const options = await estimate(tx, d, body.input, body.options.allowSpot, aws);
-          const choice = body.options.mode === 'spot' ? 'cheapest' : body.options.mode;
-          if (options.estimates.find(e => e.option === choice)!.estimatedCostUsd > body.options.maxCostUsd)
-            throw new ApiError('CONFLICT', 'Estimated cost exceeds the job budget');
-        }
-        if (aws) {
-          if (body.options.mode === 'spot') throw new ApiError('CONFLICT', 'No Spot queue is configured');
-          const id = randomUUID();
-          const run = aws.prepare(id, d, body.input, body.priority);
-          const pool = aws.selectPool(d);
-          await tx.insert(jobs).values({ id, orgId, deploymentId: d.id, input: body.input, priority: body.priority,
-            executionMode: body.options.mode, options: body.options, webhookUrl: body.webhookUrl,
-            maxAttempts: 3, providerUsed: 'aws', regionUsed: aws.config.region, gpuTypeUsed: pool.gpu, executionGpuCount: d.gpuCount });
-          await tx.insert(batchRuns).values(run);
-          return id;
-        }
-        const [job] = await tx.insert(jobs).values({ orgId, deploymentId: d.id, input: body.input, priority: body.priority,
-          executionMode: body.options.mode, options: body.options, webhookUrl: body.webhookUrl }).returning({ id: jobs.id });
-        await tx.insert(queueOutbox).values({ jobId: job!.id });
-        return job!.id;
+        const created = await create(tx, orgId, body, !!org?.required);
+        if (submissionKey) await tx.update(jobs).set({ submissionKey, submissionHash: hash }).where(eq(jobs.id, created));
+        return created;
       });
       const job = await get(db,orgId,'job_' + id);
       if(job.connectionId) return present(job);

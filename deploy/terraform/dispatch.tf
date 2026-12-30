@@ -32,7 +32,7 @@ resource "aws_iam_role_policy" "monitor_jobs" {
     Statement = [
       { Effect = "Allow", Action = "states:StartExecution", Resource = aws_sfn_state_machine.dispatch.arn },
       { Effect = "Allow", Action = "states:DescribeExecution", Resource = "${replace(aws_sfn_state_machine.dispatch.arn, ":stateMachine:", ":execution:")}:*" },
-      { Effect = "Allow", Action = ["batch:DescribeJobs", "batch:DescribeJobQueues", "batch:DescribeComputeEnvironments", "ecs:ListContainerInstances", "ecs:DescribeContainerInstances", "servicequotas:GetServiceQuota", "pricing:GetProducts", "ec2:DescribeSpotPriceHistory", "ec2:DescribeInstanceTypeOfferings", "ec2:DescribeInstanceTypes"], Resource = "*" },
+      { Effect = "Allow", Action = ["batch:DescribeJobs", "batch:DescribeJobQueues", "batch:DescribeComputeEnvironments", "ecs:ListContainerInstances", "ecs:DescribeContainerInstances", "ecs:DescribeTasks", "servicequotas:GetServiceQuota", "pricing:GetProducts", "ec2:DescribeSpotPriceHistory", "ec2:DescribeInstanceTypeOfferings", "ec2:DescribeInstanceTypes"], Resource = "*" },
       { Effect = "Allow", Action = ["batch:TerminateJob", "batch:CancelJob"], Resource = "arn:${data.aws_partition.current.partition}:batch:${var.region}:${local.account}:job/*",
       Condition = { StringEquals = { "aws:ResourceTag/ScopeQueue" = concat([module.batch.queue_arn, module.batch.spot_queue_arn], flatten([for runner in module.additional_gpu : [runner.queue_arn, runner.spot_queue_arn]])) } } },
       { Effect = "Allow", Action = ["logs:GetLogEvents"], Resource = "${aws_cloudwatch_log_group.worker.arn}:*" }
@@ -90,6 +90,7 @@ locals {
     logGroup         = aws_cloudwatch_log_group.worker.name
     callbackQueue    = aws_sqs_queue.completions.url
     callbackEndpoint = "${aws_apigatewayv2_api.callback.api_endpoint}/v1/batch-completions"
+    # hourlyMicros is the on-demand baseline per GPU. Connected Spot runs look up the current EC2 rate.
     pools = concat([for spot in [false, true] : merge(local.hardware[var.instance_types[0]], {
       spot         = spot
       instanceType = var.instance_types[0]

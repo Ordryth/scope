@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "repository": "github:Ordryth-Org/SCOPE",
+  "repository": "github:Ordryth/scope",
   "packageManager": "pnpm@8.15.9",
   "engines": {
     "node": ">=20"

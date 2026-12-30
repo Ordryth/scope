@@ -1,3 +1,4 @@
+import { meteredSpotRate } from './aws-spot.js';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { BatchClient, DescribeJobsCommand, TerminateJobCommand, type JobDetail, type JobStatus } from '@aws-sdk/client-batch';
@@ -18,6 +19,7 @@ const pool = z.object({ gpu: z.enum(['t4','l4','a10g', 'a100-40gb', 'a100-80gb',
   queue: z.string().min(1), definition: z.string().min(1), dispatch: z.string().min(1) });
 export const configSchema = z.object({ region: z.string(), registry: z.string(), repository: z.string().optional(), bucket: z.string(), logGroup: z.string(),
   callbackQueue: z.string().url(), callbackEndpoint: z.string().url(),
+  firstJobImage:z.string().max(512).regex(/^[^\s@]+@sha256:[a-f0-9]{64}$/).nullish(),
   trustedImages:z.array(z.string()).optional(),
   pools: z.array(pool).nonempty() });
 type Config = z.infer<typeof configSchema>;
@@ -50,7 +52,7 @@ export class AwsProvider implements ComputeProvider {
   private readonly cloudwatch: CloudWatchLogsClient;
   private readonly sqs: SQSClient;
   private readonly s3: S3Client;
-  constructor(readonly config: Config, readonly callbackOrigin?: string, credentials?: import('@aws-sdk/client-batch').BatchClientConfig['credentials']) {
+  constructor(readonly config: Config, readonly callbackOrigin?: string, private readonly credentials?: import('@aws-sdk/client-batch').BatchClientConfig['credentials']) {
     const options = { region: config.region, maxAttempts: 3, ...(credentials ? {credentials} : {}) };
     this.sqs = new SQSClient(options);
     this.batch = new BatchClient(options);
@@ -60,8 +62,12 @@ export class AwsProvider implements ComputeProvider {
     if (callbackOrigin && new URL(callbackOrigin).protocol !== 'https:') throw new Error('SCOPE_CALLBACK_ORIGIN requires HTTPS');
   }
 
+  spotRate(detail: JobDetail, instance: string, cardsPerHost: number) {
+    return meteredSpotRate(this.config.region, this.credentials, detail, instance, cardsPerHost);
+  }
+
   selectPool(d: Deployment) {
-    const match = this.config.pools.filter(p => (!d.gpuType || d.gpuType === 'auto' || d.gpuType === p.gpu)
+    const match = this.config.pools.filter(p => !p.spot && (!d.gpuType || d.gpuType === 'auto' || d.gpuType === p.gpu)
       && p.vram >= (d.minVramGb ?? 0) && p.cards >= d.gpuCount).sort((a,b) => a.hourlyMicros - b.hourlyMicros)[0];
     if (!match) throw new ApiError('CONFLICT', 'No configured AWS queue satisfies the GPU type, count and VRAM request');
     return match;

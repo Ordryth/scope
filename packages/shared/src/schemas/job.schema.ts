@@ -36,7 +36,7 @@ export const jobResponse = z.object({
   status, priority: z.number().int(), input: z.unknown(), output: z.unknown(), outputUrl: httpUrl.nullable(),
   error: z.string().nullable(), errorCode: z.string().nullable(),
   executionMode: mode, gpuTypeUsed: z.string().nullable(), providerUsed: z.string().nullable(),
-  execution: z.object({ provider: cloudProvider, region: z.string(), gpu: z.string(), instanceType: z.string(), spot: z.boolean(), quotedAt: timestamp }).nullable().optional(),
+  execution: z.object({ provider: cloudProvider, region: z.string(), gpu: z.string(), instanceType: z.string(), spot: z.boolean(), priceBasis: z.enum(['regional-spot-quote','zonal-spot-history']).optional(), quotedAt: timestamp }).nullable().optional(),
   connectionId:z.string().uuid().nullable().optional(), statusReason:z.string().nullable().optional(), providerState:z.string().nullable().optional(), providerUpdatedAt:timestamp.nullable().optional(),
   regionUsed: z.string().nullable(), cost: costResponse.nullable(),
   createdAt: timestamp, queuedAt: timestamp.nullable(), startedAt: timestamp.nullable(), completedAt: timestamp.nullable(),

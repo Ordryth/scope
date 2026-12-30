@@ -59,3 +59,15 @@ Use one dedicated on-demand GPU pool, one pairing and one persistent PostgreSQL 
 
 Keep the runner online to execute jobs, reconcile cancellations, release resources and renew download links. Run it under a process supervisor. Reuse the same database after a restart. If a runner is lost during a job, inspect the provider console for remaining resources. To replace credentials or infrastructure, finish active work and pair a new connection with its own database. AWS continues to use the native IAM role connection.
 For the CLI, build the included client with `pnpm --filter @scope/cli build`. Use `scope connections` to find an ID, then `scope estimate MODEL --connection ID` or `scope run MODEL --connection ID --wait`.
+
+### Verify a paired GPU
+
+Build the CUDA smoke model from `apps/worker/smoke/gpu/Dockerfile` and push it to a registry the selected runner can pull from. Approve the immutable digest in `trustedImages` and create a deployment using that digest and the runner’s GPU type and card count. With the runner online, replace `MODEL`, `CONNECTION_ID` and `UNIQUE_RUN_ID` below. Use a new request ID for each intended verification.
+
+```sh
+scope connections
+scope estimate MODEL --connection CONNECTION_ID
+scope run MODEL --connection CONNECTION_ID --no-spot --request-id UNIQUE_RUN_ID --wait
+```
+
+Open the completed job in the dashboard, download its archive and check `result.json` for the GPU name and `gpuValue` equal to 42. Match the execution to your provider console and its usage entry in SCOPE. Repeat with a separate deployment and connection for each provider you want to verify.

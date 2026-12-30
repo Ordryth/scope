@@ -20,6 +20,17 @@ try{
   for(const pkg of ['apps/api','apps/cli','packages/db','packages/core','packages/shared','packages/queue','packages/storage']){
     copy(pkg+'/package.json');copy(pkg+'/tsconfig.json');sources(pkg+'/src');
   }
+  // Distribute the customer stack. Select source files explicitly: local Terraform
+  // directories can also contain state, credentials, plans and account overrides.
+  for (const name of ['main.tf','callback.tf','database.tf','dispatch.tf','hosted.tf','monitoring.tf',
+    'outputs.tf','variables.tf','versions.tf','.terraform.lock.hcl','README.md','environments/dev.tfvars',
+    'environments/prod.tfvars','modules/batch/launcher.mime']) copy('deploy/terraform/'+name);
+  for (const module of ['batch','ecr','iam','networking','storage']) {
+    const dir = 'deploy/terraform/modules/' + module;
+    for (const item of readdirSync(dir, { withFileTypes: true }))
+      if (item.isFile() && item.name.endsWith('.tf')) copy(join(dir, item.name));
+  }
+  for (const name of ['gpu/Dockerfile','gpu/run.py','smoke/gpu/Dockerfile','smoke/gpu/smoke.py']) copy('apps/worker/'+name);
   copy('deploy/provider-runner/RUNNER.md','RUNNER.md');
   mkdirSync('apps/api/dist',{recursive:true});
   execFileSync('tar',['-czf',resolve('apps/api/dist/provider-runner.tar.gz'),'-C',stage,'.']);

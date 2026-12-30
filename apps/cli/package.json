@@ -1,9 +1,9 @@
 {
   "name": "@scope/cli",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Command-line client for SCOPE GPU jobs",
   "license": "Apache-2.0",
-  "repository": "github:Ordryth-Org/SCOPE",
+  "repository": "github:Ordryth/scope",
   "type": "module",
   "engines": {
     "node": ">=20"

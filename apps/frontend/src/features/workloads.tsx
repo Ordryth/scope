@@ -1,6 +1,6 @@
 import { preferences } from '../lib/browser-storage';
 import { useEffect, useState, type FormEvent } from 'react';
-import { CopyCode } from './cli-setup';
+import { CopyCode } from '../components/copy-code';
 import { RunPreview } from './run-preview';
 import { useRunSettings } from './run-settings';
 import { useRunAccount } from './cloud-connections';
@@ -27,6 +27,7 @@ import {
   dollars,
   key,
   hostedSession,
+  submitJob,
   labels,
   providers,
   request,
@@ -335,6 +336,9 @@ export function JobDetail() {
                 <dl className="details">
                   {Object.entries({
                     GPU: j.gpuTypeUsed,
+                    'Elapsed execution time': j.startedAt && (j.completedAt || !terminal(j.status))
+                      ? Math.max(0, Math.round(((j.completedAt ? Date.parse(j.completedAt) : Date.now()) - Date.parse(j.startedAt)) / 1000)) + ' s'
+                      : null,
                     Provider: labels[j.providerUsed || ''] || j.providerUsed,
                     Region: j.regionUsed,
                     'Provider state': j.providerState,
@@ -368,6 +372,7 @@ export function JobDetail() {
                     ...(j.cost?.pricePerHour != null && {
                       'Execution rate per hour': dollars(j.cost.pricePerHour),
                     }),
+                    ...(j.execution?.priceBasis && { 'AWS pricing basis': j.execution.priceBasis === 'zonal-spot-history' ? 'EC2 Spot history in the execution zone' : 'Regional Spot quote (estimated)' }),
                     'Calculated cloud cost': dollars(j.cost?.cloudCostUsd),
                     'Platform fee': dollars(j.cost?.scopeFeeUsd),
                     Total: dollars(j.cost?.totalCostUsd),
@@ -377,8 +382,8 @@ export function JobDetail() {
                     ...(j.cost?.savings?.vsBestAlternative != null && {
                       'Savings vs best alternative': j.cost.savings.vsBestAlternative + '%',
                     }),
-                    ...(j.cost?.interruptions != null && {
-                      Interruptions: j.cost.interruptions,
+                    ...(j.cost?.interruptions != null && { Interruptions: j.cost.interruptions }),
+                    ...(j.cost?.spotPricePerHour != null && {
                       'Spot per hour': dollars(j.cost.spotPricePerHour),
                       'On-demand per hour': dollars(j.cost.onDemandPricePerHour),
                       'On-demand equivalent': dollars(j.cost.onDemandWouldBe),
@@ -393,6 +398,11 @@ export function JobDetail() {
                 </dl>
               </Panel>
             </div>
+            {j.connectionId && j.execution && j.input && typeof j.input === 'object' && !Object.keys(j.input).length ? (
+              <Panel title="Repeat from your terminal">
+                <CopyCode label="Copy repeat command" code={'scope run ' + j.deploymentId + ' --connection ' + j.connectionId + (j.execution.spot ? ' --spot-only' : ' --no-spot') + ' --wait'} />
+              </Panel>
+            ) : null}
             <Panel title="Timeline">
               <div className="timeline">
                 {[
@@ -493,7 +503,7 @@ export function JobDetail() {
                   act.mutate(async () => {
                     if (confirm === 'cancel') await request('/jobs/' + id + '/cancel', 'POST', {});
                     else {
-                      const n = await request<Job>('/jobs', 'POST', {
+                      const n = await submitJob('rerun-' + id, {
                         deploymentId: j.deploymentId,
                         input: j.input ?? {},
                         options: settings.options,
@@ -803,7 +813,7 @@ export function DeploymentDetail() {
                       await request('/deployments/' + id, 'DELETE');
                       nav('/deployments');
                     } else {
-                      const j = await request<Job>('/jobs', 'POST', {
+                      const j = await submitJob('deployment-' + id, {
                         deploymentId: id,
                         input: JSON.parse(input),
                         options: settings.options,

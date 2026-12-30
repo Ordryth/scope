@@ -13,6 +13,7 @@ import { eq } from 'drizzle-orm';
 import { createDatabase, apiKeys, organizations, usageRecords, batchRuns } from '@scope/db';
 import { createJobQueue } from '@scope/queue';
 import { buildServer } from '../dist/server.js';
+import { advanceBatchJob } from '../dist/services/batch-lifecycle.js';
 import { configuredProvider } from '../dist/services/aws-provider.js';
 
 const aws = configuredProvider();
@@ -20,12 +21,14 @@ if (!aws || !process.env.SCOPE_SMOKE_IMAGE) throw new Error('Set SCOPE_AWS_CONFI
 const database = createDatabase(process.env.DATABASE_URL);
 const db = database.db;
 const queue = createJobQueue(process.env.REDIS_URL);
+// Poll only this test's job when sharing an operator Batch configuration.
+process.env.SCOPE_API_BACKGROUND_TASKS = 'false';
 const app = buildServer(async () => { await database.ping(); }, { db, queue, aws });
 const token = 'sk_test_' + randomBytes(24).toString('hex');
 const hash = createHash('sha256').update(token).digest('hex');
 const temp = await mkdtemp(join(tmpdir(), 'scope-gpu-'));
-async function request(method, path, payload) {
-  const response = await app.inject({ method, url: '/v1/' + path, payload, headers: { authorization: 'Bearer ' + token } });
+async function request(method, path, payload, headers = {}) {
+  const response = await app.inject({ method, url: '/v1/' + path, payload, headers: { authorization: 'Bearer ' + token, ...headers } });
   if (response.statusCode >= 400) throw new Error(response.body);
   return response;
 }
@@ -37,11 +40,15 @@ try {
   const dep = (await request('POST','deployments',{ name: 'CUDA verification', containerImage: process.env.SCOPE_SMOKE_IMAGE,
     timeoutSeconds: 300, gpuType: 'a10g' })).json();
   const input = { message: 'SCOPE GPU smoke test' };
-  job = (await request('POST','jobs',{ deploymentId: dep.id, input })).json();
+  const requestId = randomBytes(16).toString('hex');
+  const submit = () => request('POST', 'jobs', { deploymentId: dep.id, input }, { 'idempotency-key': requestId });
+  job = (await submit()).json();
+  assert.equal((await submit()).json().id, job.id);
   console.log('Submitted', job.id);
   const deadline = Date.now() + 15 * 60000;
   let previous;
   while (Date.now() < deadline) {
+    await advanceBatchJob(db, aws, job.id.slice(4));
     job = (await request('GET','jobs/' + job.id)).json();
     if (previous !== job.status) console.log('SCOPE status', job.status);
     previous = job.status;

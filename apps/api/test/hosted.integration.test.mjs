@@ -94,6 +94,10 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
       expect((await api('/jobs','POST',body)).statusCode).toBe(409);
       if(other) expect((await api(poll,'POST',profile,other)).statusCode).toBe(401);
       expect((await api(poll,'POST',profile,runner)).statusCode).toBe(200);
+      const approval='/cloud-connections/'+id+'/image-approval?image='+encodeURIComponent(image);
+      expect((await api(approval)).json()).toEqual({approved:true});
+      expect((await api(approval.replace(/a{64}$/, 'b'.repeat(64)))).json()).toEqual({approved:false});
+      expect((await api(approval.replace(id,randomUUID()))).statusCode).toBe(404);
       expect((await api(poll,'POST',{...profile,instance:randomUUID()},runner)).statusCode).toBe(409);
       const quote=await api('/jobs/estimate','POST',body);
       expect(quote.json().estimates[0].provider).toBe(provider);

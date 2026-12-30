@@ -16,6 +16,21 @@ variable "images" {
   }
 }
 variable "alerts_topic" { type = string }
+variable "alert_email" {
+  description = "Address that receives outage notifications after confirming the SNS subscription."
+  type        = string
+  default     = null
+}
+resource "aws_sns_topic_subscription" "outage_email" {
+  count     = var.alert_email == null ? 0 : 1
+  topic_arn = var.alerts_topic
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+variable "dashboard_alias" {
+  type    = object({ name = string, certificate_arn = string })
+  default = null
+}
 variable "dashboard_domain" {
   description = "Custom dashboard hostname and its issued regional ACM certificate. Set primary after the DNS CNAME resolves to API Gateway."
   type        = object({ name = string, certificate_arn = string, primary = optional(bool, false) })
@@ -50,8 +65,10 @@ module "hosted" {
   images             = var.images
   alerts             = var.alerts_topic
   dashboard_domain   = var.dashboard_domain
+  dashboard_alias    = var.dashboard_alias
   gcp_billing_secret = var.gcp_billing_secret
 }
 output "dashboard_url" { value = module.hosted.url }
 output "dashboard_dns_target" { value = module.hosted.dashboard_dns_target }
+output "dashboard_alias_dns_target" { value = module.hosted.dashboard_alias_dns_target }
 output "hosted_api_role" { value = module.hosted.principal }

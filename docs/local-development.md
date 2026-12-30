@@ -7,7 +7,7 @@ This walkthrough starts the frontend, API, and worker and runs the included exam
 Run the following in a new checkout. If you already have a local `.env`, keep it and check its values against [.env.example](../.env.example).
 
 ```sh
-git clone https://github.com/Ordryth-Org/SCOPE.git
+git clone https://github.com/Ordryth/scope.git
 cd SCOPE
 pnpm install --frozen-lockfile
 ```

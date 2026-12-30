@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, gt, lt, ne, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import { deployments, type Database } from '@scope/db';
@@ -23,6 +24,24 @@ export async function findDeployment(db: Database, orgId: string, id: string) {
   return row;
 }
 
+// User-created slugs contain only letters, digits and hyphens.
+const examplePrefix = 'scope:first-job:';
+export async function prepareFirstDeployment(db: Database, orgId: string, image: string) {
+  const slug = examplePrefix + createHash('sha256').update(image).digest('hex');
+  return db.transaction(async tx => {
+    const [created] = await tx.insert(deployments).values({
+      orgId, slug, name: 'CUDA memory check (A10G)', containerImage: image, gpuType: 'a10g', gpuCount: 1,
+      timeoutSeconds: 120, minWorkers: 0, maxWorkers: 1,
+    }).onConflictDoNothing().returning({ id: deployments.id });
+    if (created) return 'dep_' + created.id;
+    const [existing] = await tx.select({ id: deployments.id }).from(deployments).where(and(
+      eq(deployments.orgId, orgId), eq(deployments.slug, slug), eq(deployments.status, 'active'),
+    ));
+    if (!existing) throw new ApiError('CONFLICT', 'The example deployment changed. Prepare it again.');
+    return 'dep_' + existing.id;
+  });
+}
+
 /** Manage deployments visible to the authenticated organization. */
 export function deploymentService(db: Database) {
   return {
@@ -44,6 +63,8 @@ export function deploymentService(db: Database) {
         const where = and(eq(deployments.orgId, orgId), eq(deployments.id, uuidPart(id)), ne(deployments.status, 'deleted'));
         const [current] = await tx.select().from(deployments).where(where).for('update');
         if (!current) throw new ApiError('NOT_FOUND', 'Deployment not found');
+        if (current.slug.startsWith(examplePrefix) && body.status !== 'deleted')
+          throw new ApiError('CONFLICT', 'The CUDA example is read-only. Create a deployment to use your own image.');
         const merged = { ...current, ...body };
         if (merged.minWorkers > merged.maxWorkers) throw new ApiError('BAD_REQUEST', 'minWorkers exceeds maxWorkers');
         const [d] = await tx.update(deployments).set({ ...body, slug: merged.name === current.name ? current.slug : slugify(merged.name), updatedAt: new Date() }).where(where).returning();

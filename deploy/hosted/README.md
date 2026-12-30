@@ -1,6 +1,6 @@
 ﻿# AWS hosted workspaces
 
-The hosted console uses a regional API Gateway HTTPS endpoint, Cognito email sign-up, a private load balancer, and an ECS Fargate task running the API, dashboard, and webhook dispatcher. PostgreSQL and Redis live in private subnets. The hosted stack has its own Terraform state and database. Existing operator-managed installations can continue using API keys.
+The hosted console uses a regional API Gateway HTTPS endpoint, Cognito email sign-up, a private load balancer, and two ECS Fargate tasks running the API, dashboard, and webhook dispatcher. PostgreSQL and Redis live in private subnets. The hosted stack has its own Terraform state and database. Existing operator-managed installations can continue using API keys.
 
 ## Deploy the control plane
 
@@ -35,6 +35,10 @@ For Google Cloud prices, enable the Cloud Billing API in the Google Cloud projec
 2. Add `"dashboard_domain": {"name": "scope.example.com", "certificate_arn": "<issued ACM ARN>", "primary": false}` to the release tfvars. Plan and apply. This maps the hostname to the existing HTTP API and registers its Cognito callback.
 3. Create a DNS-only CNAME for the dashboard hostname pointing to `terraform output -raw dashboard_dns_target`. Verify HTTPS on `/gpus` and JSON on `/v1/providers` using the new hostname.
 4. Set `primary` to `true`, plan and apply. Open `/login` on the new domain and verify that Cognito returns you there. Users sign in once on the new hostname. Dashboard bookmarks on the original AWS address receive a permanent redirect to the new domain. The login endpoint uses a temporary redirect, and existing API clients and job callbacks can still use the original API endpoint.
+
+To offer a second hostname, set `dashboard_alias` with its `name` and issued regional `certificate_arn` alongside a primary `dashboard_domain`. Create a DNS-only CNAME for the alias pointing to `terraform output -raw dashboard_alias_dns_target`. Page requests redirect to the canonical HTTPS origin with their path and query intact.
+
+The hosted service runs two Fargate tasks. Set `alert_email` to subscribe an operator to the outage alarm and confirm the AWS email to activate delivery.
 
 ## Connect a customer AWS account
 

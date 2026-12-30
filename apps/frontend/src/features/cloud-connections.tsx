@@ -106,6 +106,7 @@ function Setup({
           ? `Pair a runner with your ${guide.name} account.`
           : guide.help}
       </p>
+      <Link className="link" href={'/setup/cloud#' + provider}>Read the {guide.name} setup guide</Link>
       {instructions && <pre className="trust-instructions">{instructions}</pre>}
       <form
         onSubmit={(e) => {
@@ -197,6 +198,7 @@ export function Connections() {
         title="Cloud connections"
         sub="Choose which cloud accounts your workspace can use for GPU jobs."
       />
+      <p><Link className="link" href="/setup/cloud">Provider setup and troubleshooting guides</Link></p>
       <State q={q}>
         {(catalog) => (
           <>
@@ -278,6 +280,7 @@ export function Connections() {
             {action.error && !removing && (
               <p role="alert" className="error">
                 {action.error.message}
+                {' '}<Link className="link" href={'/setup/cloud#' + (action.variables?.c.provider ?? 'aws')}>Troubleshoot this connection</Link>
               </p>
             )}
             {message && <p role="status">{message}</p>}

@@ -2,6 +2,8 @@
 
 Use Terraform 1.11+ (1.x) and AWS credentials for the target account. The deployment identity needs permissions for the declared services, including IAM role creation and passing, AWS Budgets and first-use creation of the Batch service-linked role.
 
+For a hosted workspace, follow the [AWS runner setup guide](https://scope.imagica.co.in/setup/cloud#aws). It provides the stack and model source, the dev launcher tags, and the steps to set `customer_trust.first_job_image` to the approved CUDA smoke image digest in your model repository. Existing stacks can omit this optional field until they enable the dashboard example.
+
 ## Deploy
 
 Run from the repository root with PowerShell. Check that the account printed by STS is the intended development account.
@@ -58,7 +60,7 @@ aws ecr get-login-password --region us-east-1 | docker login --username AWS --pa
 Publish the launcher and smoke model once. The launcher streams model output to CloudWatch. Keep launcher releases in the worker repository. The CLI discovers its separate immutable model image repository through the exported `aws_executor.repository` setting. After a Terraform upgrade, export the JSON again and restart the API.
 
 ```powershell
-docker buildx build --platform linux/amd64 --provenance=false --push -t "${repo}:phase5-logs-v1" apps/worker/gpu
+docker buildx build --platform linux/amd64 --provenance=false --push -t "${repo}:phase8-spot-v1" -t "${repo}:gpu-catalog-v1" apps/worker/gpu
 docker buildx build --platform linux/amd64 --provenance=false --push -t "${repo}:gpu-smoke-v1" apps/worker/smoke/gpu
 ```
 
@@ -102,3 +104,7 @@ Tests use a mocked AWS provider. A live plan also checks account access and regi
 ### Additional GPU pools
 
 The dev profile adds T4, L4 and L40S queues alongside A10G. Build the current launcher from `apps/worker/gpu` for linux/amd64 and push it to your worker ECR repository as `gpu-catalog-v1` before submitting jobs. Set `additional_gpu_pools` in your tfvars to choose instance types and a vCPU ceiling for each on-demand and Spot compute environment. Set a ceiling large enough for the selected instance. Each queue scales down to zero. A connected workspace reads the queue, GPU and regional price for every pool from the runner configuration. Regional GPU quota, supported subnets and EC2 capacity determine whether a job can start.
+
+Connected AWS Spot estimates use the highest current Linux/UNIX Spot quote across availability zones for the requested instance in the region, divided by the number of GPUs on the host. The API checks the total hourly price for the requested GPUs against the job's price limit. When a Spot quote is unavailable, an eligible on-demand pool can run the job if fallback is enabled.
+
+At completion SCOPE meters the Batch attempt intervals using EC2 price history for the task's availability zone. The job details show the regional estimate when the ECS task or its zonal price history is unavailable. Update existing AWS connection stacks to grant the runner role `ecs:DescribeTasks` and `ec2:DescribeSpotPriceHistory` so both lookups use the same account’s zone names. The cost breakdown covers job execution and the SCOPE fee. AWS bills your account for instance uptime and other resources, including storage and network charges.

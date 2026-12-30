@@ -33,6 +33,10 @@ Open the [local dashboard](http://127.0.0.1:5173) to browse GPUs. Use the seeded
 
 ## Run a job in your cloud
 
+For a first run on AWS, select a verified connection by name and review the estimated cost before starting a CUDA memory check on an A10G. The completed job includes a result archive, recorded cost, and a CLI command to repeat it. [Run your first GPU job](https://scope.imagica.co.in/setup/first-job)
+
+The public setup guides include the AWS stack, CUDA model source, and provider runner downloads. Developers can install the CLI directly from the website. [Cloud provider guides](https://scope.imagica.co.in/setup/cloud) · [Install the CLI](https://scope.imagica.co.in/setup/cli)
+
 1. Sign in to the dashboard and open **Settings → Cloud connections**. For AWS, connect an IAM role for your Batch environment. For Google Cloud, Azure, CoreWeave, or Lambda, pair a runner in your own environment and test the connection. [Provider runner setup](deploy/provider-runner/RUNNER.md)
 2. Create a deployment with a container image your pool can pull. Select the GPU type and count available on that connection. The container reads JSON from `SCOPE_JOB_INPUT` and writes result files to `/output`. [Example workload](examples/checkpointed-job)
 3. Select the deployment and connection, review the estimate, and submit your input. Open the job to follow its status, download the completed output, and inspect usage. Your cloud provider bills the connected account for the resources it supplies.

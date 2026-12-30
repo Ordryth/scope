@@ -27,15 +27,15 @@ function dimension(value: unknown, fallback: number) {
 }
 
 /** Estimate compute time using the deployment constraints and workload dimensions. */
-export async function estimate(db: Pick<Database, 'select'>, d: typeof deployments.$inferSelect, input: Record<string, unknown>, allowSpot = true, aws?: AwsProvider) {
+export async function estimate(db: Pick<Database, 'select'>, d: typeof deployments.$inferSelect, input: Record<string, unknown>, allowSpot = true, aws?: AwsProvider, selectedPool?: AwsProvider['config']['pools'][number]) {
   const scale = dimension(input.width, 1024) * dimension(input.height, 1024) / 1024 ** 2 * dimension(input.steps, 30) / 30;
   if (aws) {
-    const p = aws.selectPool(d);
+    const p = selectedPool ?? aws.selectPool(d);
     const seconds = Math.max(1, referenceSeconds[p.gpu] === undefined ? d.timeoutSeconds : Math.ceil(referenceSeconds[p.gpu]! * scale));
     if (seconds > d.timeoutSeconds) throw new ApiError('CONFLICT', 'Estimated runtime exceeds deployment timeout');
     const cost = calculateCostMicros(BigInt(seconds * d.gpuCount) * 1000n, p.hourlyMicros);
     return { recommendation: 'balanced', estimates: ['fastest','balanced','cheapest'].map(option => ({
-      option, provider: 'aws', region: aws.config.region, gpuType: p.gpu, isSpot: false,
+      option, provider: 'aws', region: aws.config.region, gpuType: p.gpu, isSpot: !!p.spot,
       estimatedSeconds: seconds, estimatedCostUsd: Number(cost.totalCostUsd), cloudCostUsd: cost.cloudCostUsd,
       scopeFeeUsd: cost.scopeFeeUsd, coldStartSeconds: 120, confidence: referenceSeconds[p.gpu] === undefined ? 0 : 0.7,
     })) };

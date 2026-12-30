@@ -17,6 +17,8 @@ For installation and a first job, follow the [local development guide](local-dev
 
 Submit `{"deploymentId":"dep_<uuid>","input":{},"priority":10}` to `POST /v1/jobs`. A successful submission returns HTTP 202 with a job ID and a Location header. Lists accept a limit from 1 to 100 and one exclusive prefixed-ID cursor (`after` or `before`), ordered by UUID. Responses include `data`, `startCursor`, `endCursor` and a direction-specific `hasMore` in `pageInfo`. Jobs also accept a `status` filter.
 
+For submissions that may be retried, send an `Idempotency-Key` header with a unique ID (1–128 letters, digits or `._:-`). Repeating the same parameters and key in the same organization returns the existing job ID, including after completion. Changing the parameters with that key returns HTTP 409. Choose a fresh key to start another job. The dashboard manages these IDs and the CLI exposes `scope run --request-id`.
+
 ## Queue and billing
 
 Submissions commit a job and a queue synchronization record together. The API publishes to the BullMQ queue `scope:jobs:execute` using the public job ID for deduplication. Redis outages leave accepted jobs pending until reconciliation. Healthy submissions reach queued status. The local worker consumes queued jobs whenever its process is running. Cancellation commits the state change and schedules message removal.

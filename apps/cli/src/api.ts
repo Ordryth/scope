@@ -43,7 +43,7 @@ export class Api {
     readonly origin: string,
     private readonly key?: string,
   ) {}
-  async request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  async request<T>(path: string, method = 'GET', body?: unknown, requestId?: string): Promise<T> {
     let response;
     try {
       response = await fetch(this.origin + '/v1' + path, {
@@ -51,6 +51,7 @@ export class Api {
         redirect: 'error',
         signal: AbortSignal.timeout(30000),
         headers: {
+          ...(requestId ? { 'Idempotency-Key': requestId } : {}),
           ...(this.key ? { authorization: 'Bearer ' + this.key } : {}),
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },

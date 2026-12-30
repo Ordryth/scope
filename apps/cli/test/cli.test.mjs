@@ -17,8 +17,10 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
   const dir = await mkdtemp(join(tmpdir(), 'scope-cli-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const repo = '123456789012.dkr.ecr.us-east-1.amazonaws.com/scope/models';
+  const approvedDigest = 'sha256:' + 'a'.repeat(64);
+  const approvals = [];
   let deployment;
-  let submission;
+  let submission, requestId;
   const requests = [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -32,6 +34,13 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
     };
     if (req.headers.authorization !== 'Bearer fixture-key')
       return send({ error: { message: 'Invalid key' } }, 401);
+    if (url.pathname === '/v1/cloud-connections')
+      return send({ connections: [{ id: 'runner', status: 'verified', name: 'Training' }] });
+    if (url.pathname === '/v1/cloud-connections/runner/image-approval') {
+      const pinned = url.searchParams.get('image');
+      approvals.push(pinned);
+      return send({ approved: pinned === repo + '@' + approvedDigest });
+    }
     if (url.pathname === '/v1/me')
       return send({ org: { id: 'org_one', name: 'Test org' }, user: null, key: 'CI', ecrRepository: repo });
     if (url.pathname === '/v1/deployments' && req.method === 'GET')
@@ -50,6 +59,7 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
     if (req.method === 'DELETE') return send(null, 204);
     if (url.pathname === '/v1/jobs' && req.method === 'POST') {
       submission = body;
+      requestId = req.headers['idempotency-key'];
       return send(
         { id: 'job_test', status: 'completed', output: { demo: 42 }, cost: { totalCostUsd: '0.01' } },
         202,
@@ -117,13 +127,16 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
     const execute = async (bin, args, stdin) => {
       invocations.push([bin, ...args]);
       if (args[0] === 'login') assert.equal(stdin.toString(), 'token');
+      if (args[1] === 'imagetools') return Buffer.from('Name: ' + args.at(-1) + '\nDigest:    ' + (deployment ? 'sha256:' + 'b'.repeat(64) : approvedDigest) + '\n');
       return Buffer.from(bin === 'aws' ? 'token' : '');
     };
     await deploy({ gpu: 'a100' }, execute);
     assert.equal(deployment.gpuType, 'a100-40gb');
     const firstImage = deployment.containerImage;
     await deploy({}, execute);
-    assert.notEqual(firstImage, deployment.containerImage);
+    assert.equal(firstImage, repo + '@' + approvedDigest);
+    assert.deepEqual(approvals, [firstImage, repo + '@sha256:' + 'b'.repeat(64)]);
+    assert.equal(deployment.containerImage, approvals[1]);
     assert.equal(requests.filter((r) => r === 'PATCH /v1/deployments/dep_test').length, 1);
     assert.deepEqual(
       invocations.slice(0, 4).map((c) => c.slice(0, 2)),
@@ -135,6 +148,7 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
       ],
     );
     const writes = requests.filter((r) => r.startsWith('PATCH')).length;
+    await assert.rejects(deploy({}, async () => Buffer.from('sha256:invalid')), /manifest digest/);
     await assert.rejects(
       deploy({}, async (bin, args) => {
         if (args[0] === 'push') throw new Error('push failed');
@@ -162,7 +176,9 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
     input: { prompt: 'hello' },
     options: { mode: 'cheapest', allowSpot: true },
   });
-  await cli(['run', deployment.name, '--spot']);
+  assert.match(requestId, /^[0-9a-f-]{36}$/);
+  await cli(['run', deployment.name, '--spot', '--request-id', 'ci-run-1']);
+  assert.equal(requestId, 'ci-run-1');
   assert.equal(submission.options.mode, 'spot');
   await cli(['run',deployment.name,'--no-spot']);
   assert.equal(submission.options.allowSpot,false);

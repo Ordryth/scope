@@ -32,6 +32,7 @@ export async function request<T>(
   body?: unknown,
   token = key(),
   signal?: AbortSignal,
+  requestId?: string,
 ): Promise<T> {
   const res = await fetch(base + path, {
     method,
@@ -40,6 +41,7 @@ export async function request<T>(
     redirect: 'error',
     credentials: hostedSession ? 'same-origin' : 'omit',
     headers: {
+      ...(requestId ? { 'Idempotency-Key': requestId } : {}),
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
@@ -51,13 +53,43 @@ export async function request<T>(
       window.dispatchEvent(new Event('session-ended'));
     throw new ApiError(
       res.status,
-      res.status === 403 && path === '/jobs' && method === 'POST'
+      res.status === 403 && err.error?.message === 'Insufficient API key scope' && path === '/jobs' && method === 'POST'
         ? 'This key needs jobs:write. In Settings, use Connect the CLI to create a job-runner key, or ask your workspace administrator.'
         : err.error?.message || err.message || 'Request failed (' + res.status + ')',
     );
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
+// Retain only the request ID and a fingerprint in tab storage if the response is lost.
+const pendingSubmissions = new Map<string, string>();
+const submitting = new Map<string, Promise<Job>>();
+export async function submitJob(action: string, body: object): Promise<Job> {
+  const payload = JSON.stringify(body, (_name, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+      : value);
+  const bytes = (array: Uint8Array) => Array.from(array, b => b.toString(16).padStart(2, '0')).join('');
+  const fingerprint = crypto.subtle
+    ? bytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload))))
+    : null;
+  // HTTP self-hosts without Web Crypto's digest can still retry within this page.
+  const slot = 'scope.submit.' + action + '.' + (fingerprint ?? payload);
+  const active = submitting.get(slot);
+  if (active) return active;
+  const id = pendingSubmissions.get(slot) ?? (fingerprint && tabStorage.getItem(slot))
+    ?? bytes(crypto.getRandomValues(new Uint8Array(16)));
+  pendingSubmissions.set(slot, id);
+  if (fingerprint) tabStorage.setItem(slot, id);
+  const submission = request<Job>('/jobs', 'POST', body, key(), undefined, id)
+    .then(job => {
+      pendingSubmissions.delete(slot);
+      if (fingerprint) tabStorage.removeItem(slot);
+      return job;
+    }).finally(() => submitting.delete(slot));
+  submitting.set(slot, submission);
+  return submission;
+}
+
 export function useApi<T>(path: string, interval?: number, enabled = true, initialData?: T) {
   return useQuery({
     queryKey: [path],
@@ -113,7 +145,7 @@ export type Job = {
   priority: number;
   executionMode: string;
   errorCode: string | null;
-  execution?: { spot: boolean; instanceType: string; quotedAt: string } | null;
+  execution?: { priceBasis?: 'regional-spot-quote' | 'zonal-spot-history'; spot: boolean; instanceType: string; quotedAt: string } | null;
   cost: {
     totalCostUsd: string;
     cloudCostUsd: string;

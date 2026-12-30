@@ -37,7 +37,8 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
     end:z.string().date().optional(),search:z.string().regex(/^(job_)?[0-9a-f-]{1,36}$/i).optional()
   }).strict().refine(singleCursor, 'Choose one cursor');
   app.post('/jobs', write, async (r, reply) => {
-    const job = jobResponse.parse(await service.submit(r.orgId, validate(submitRequest, r.body)));
+    const key = validate(z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/).optional(), r.headers['idempotency-key']);
+    const job = jobResponse.parse(await service.submit(r.orgId, validate(submitRequest, r.body), key));
     return reply.code(202).header('Location', '/v1/jobs/' + job.id).send(job);
   });
   app.post('/jobs/estimate', read, async r => {

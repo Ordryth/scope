@@ -10,6 +10,10 @@ import { ApiError, uuidPart } from '@scope/shared';
 import { AwsProvider, configSchema } from './aws-provider.js';
 
 export type Connection = typeof cloudConnections.$inferSelect;
+export const immutableImage = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
+export function approvedImage(trusted: string[] | undefined, image: string) {
+  return immutableImage.test(image) && trusted?.includes(image) === true;
+}
 export const externalId = (org: string) => 'scope-' + org;
 export function awsCredentials(c: Connection): ReturnType<typeof fromTemporaryCredentials> {
   if (c.provider !== 'aws' || !c.roleArn) throw new ApiError('CONFLICT','Expected an AWS role connection');

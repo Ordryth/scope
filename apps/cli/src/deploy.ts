@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { ApiError, client, type Deployment } from './api.js';
 import { readConfig, repositoryFor, repositoryPattern } from './config.js';
+import { clean } from './jobs.js';
 import { gpu, project } from './project.js';
 
 async function command(bin: string, args: string[], password?: Buffer, capture = false): Promise<Buffer> {
@@ -28,7 +29,7 @@ async function command(bin: string, args: string[], password?: Buffer, capture =
     );
   });
 }
-export async function deploy(options: { gpu?: string; repository?:string }, execute = command) {
+export async function deploy(options: { gpu?: string; repository?:string; connection?:string }, execute = command) {
   const spec = await project();
   const choice = gpu.safeParse(options.gpu ?? spec.gpu);
   if (!choice.success) throw new Error('Unknown GPU. Choose ' + gpu.options.join(', ') + '.');
@@ -65,9 +66,13 @@ export async function deploy(options: { gpu?: string; repository?:string }, exec
     finally { password.fill(0); }
   }
   await execute('docker', ['push', image]);
+  const manifest = await execute('docker', ['buildx', 'imagetools', 'inspect', image], undefined, true);
+  const digest = /^Digest:[ \t]+(sha256:[0-9a-f]{64})[ \t]*\r?$/m.exec(manifest.toString('utf8'))?.[1];
+  if (!digest) throw new Error('Cannot resolve the pushed registry manifest digest for ' + image + '. Deployment was not saved.');
+  const pinnedImage = repo + '@' + digest;
   const body = {
     name: spec.name,
-    containerImage: image,
+    containerImage: pinnedImage,
     gpuType: choice.data === 'a100' ? 'a100-40gb' : choice.data,
     timeoutSeconds: spec.timeout,
     minWorkers: spec.scaling.min,
@@ -87,7 +92,20 @@ export async function deploy(options: { gpu?: string; repository?:string }, exec
       result = await update(concurrent.id);
     }
   }
-  console.log(
-    'Deployed ' + result.name + ' (' + result.id + '). Run: scope run ' + JSON.stringify(result.name),
-  );
+  console.log('Registered ' + clean(result.name) + ' (' + result.id + ') with image ' + pinnedImage);
+  try {
+    const { connections } = await api.request<{ connections: { id: string; name: string; status: string }[] }>('/cloud-connections');
+    const selected = options.connection ? connections.filter(c => c.id === options.connection) : connections.filter(c => c.status === 'verified');
+    if (!selected.length) console.log(options.connection ? 'Connection unavailable in this workspace.' : 'No verified workspace connections to check.');
+    for (const c of selected) {
+      try {
+        const { approved } = await api.request<{ approved: boolean }>('/cloud-connections/' + encodeURIComponent(c.id) + '/image-approval?' + new URLSearchParams({ image: pinnedImage }));
+        console.log(clean(c.name) + (approved ? ': image approved.' : ': image not approved. Add this exact image to the runner trustedImages list.'));
+      } catch (err) {
+        console.log(clean(c.name) + ': approval unavailable. ' + clean(err instanceof Error ? err.message : String(err)));
+      }
+    }
+  } catch (err) {
+    console.log('Workspace image approval unavailable. ' + clean(err instanceof Error ? err.message : String(err)));
+  }
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
@@ -25,7 +26,7 @@ export async function input(options: { input?: string; file?: string }) {
 }
 export async function run(
   name: string,
-  options: { connection?:string; wait?: boolean; spot?: boolean; spotOnly?:boolean; batch?:boolean; within?:string; maxInterruptions?:number; checkpointInterval?:number; cheapest?: boolean; input?: string; file?: string; provider?: string; maxPrice?: number },
+  options: { requestId?: string; connection?:string; wait?: boolean; spot?: boolean; spotOnly?:boolean; batch?:boolean; within?:string; maxInterruptions?:number; checkpointInterval?:number; cheapest?: boolean; input?: string; file?: string; provider?: string; maxPrice?: number },
 ) {
   if(options.spotOnly && options.spot===false) throw new Error('Choose --no-spot or --spot-only.');
   if(options.cheapest && options.spot===true) throw new Error('Choose --cheapest or --spot.');
@@ -39,6 +40,10 @@ export async function run(
   const payload = await input(options);
   const api = await client();
   const deployment = await api.resolve(name);
+  const requestId = options.requestId ?? randomUUID();
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(requestId))
+    throw new Error('Use 1 to 128 letters, digits, periods, underscores, colons or hyphens for --request-id.');
+  console.error('To retry this submission, repeat the same command with --request-id ' + requestId);
   let job = await api.request<Job>('/jobs', 'POST', {
     deploymentId: deployment.id, connectionId:options.connection,
     input: payload,
@@ -47,7 +52,7 @@ export async function run(
       allowSpot: options.spot!==false, spotOnly:options.spotOnly, withinSeconds, maxInterruptions:options.maxInterruptions,
       checkpointInterval:options.checkpointInterval,allowedProviders: options.provider ? [options.provider] : undefined, maxPricePerHour: options.maxPrice,
     },
-  });
+  }, requestId);
   console.log(job.id);
   if (!options.wait) return;
   let lastState = '';

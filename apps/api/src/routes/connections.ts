@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
-import { runnerOnline, runnerProviders } from '../services/runner-jobs.js';
+import { runnerOnline, runnerProfile, runnerProviders } from '../services/runner-jobs.js';
 import { registerRunnerProtocol } from './runner.js';
 import type { FastifyInstance } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -9,7 +9,8 @@ import { cloudConnections, organizations, type Database } from '@scope/db';
 import { ApiError } from '@scope/shared';
 import { authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { connection, executorConfig, externalId, type Connection } from '../services/connections.js';
+import { prepareFirstDeployment } from '../services/deployment.service.js';
+import { approvedImage, immutableImage, connection, executorConfig, externalId, type Connection } from '../services/connections.js';
 const fields = (c: Connection) => ({
   id: c.id,
   name: c.name,
@@ -56,6 +57,26 @@ export function registerConnections(app: FastifyInstance, db: Database) {
         },
       },
     };
+  });
+  app.get('/cloud-connections/:id/image-approval', read, async (r) => {
+    const { image } = validate(z.object({ image: z.string().max(2048).regex(immutableImage) }), r.query);
+    const c = await connection(db, r.orgId, validate(params, r.params).id);
+    if (fields(c).status !== 'verified') throw new ApiError('CONFLICT', 'Verify the connection before checking image approval.');
+    const profile = c.provider === 'aws' ? await executorConfig(c) : runnerProfile.strip().parse(c.runnerProfile);
+    return { approved: approvedImage(profile.trustedImages, image) };
+  });
+  app.post('/cloud-connections/:id/first-job', { onRequest: authorize(db, 'deployments:write') }, async (r) => {
+    const c = await connection(db, r.orgId, validate(params, r.params).id);
+    if (c.provider !== 'aws' || c.status !== 'verified')
+      throw new ApiError('CONFLICT', 'Select a verified AWS connection for the CUDA example.');
+    const config = await executorConfig(c);
+    const image = config.firstJobImage;
+    if (!image || !approvedImage(config.trustedImages, image))
+      throw new ApiError('CONFLICT', 'Publish the CUDA example and configure its approved first_job_image in your AWS runner stack.');
+    const pools = config.pools.filter(p => p.gpu === 'a10g' && !p.spot && p.cards >= 1);
+    if (!pools.length) throw new ApiError('CONFLICT', 'This example requires an on-demand A10G pool in the selected region.');
+    const deploymentId = await prepareFirstDeployment(db, c.orgId, image);
+    return { deploymentId, image, pools: pools.map(p => ({ gpu: p.gpu, vram: p.vram, instance: p.instanceType })) };
   });
   app.post('/cloud-connections', admin, async (r, reply) => {
     const candidate = z.object({provider:runnerProviders}).safeParse(r.body);

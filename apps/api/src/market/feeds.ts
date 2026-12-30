@@ -1,7 +1,6 @@
 import { PricingClient, paginateGetProducts } from '@aws-sdk/client-pricing';
 import {
   EC2Client,
-  paginateDescribeSpotPriceHistory,
   paginateDescribeInstanceTypeOfferings,
   paginateDescribeInstanceTypes,
   type _InstanceType,
@@ -9,6 +8,7 @@ import {
 import { GoogleAuth } from 'google-auth-library';
 import { load } from 'cheerio';
 import type { gpuOffers } from '@scope/db';
+import { regionalSpotPrices } from '../services/aws-spot.js';
 import { gcpMachines, gcpMachineRegions } from './gcp-machines.js';
 import { publishedHardware } from './hardware-data.js';
 import { gpuMemory, type RemotePool } from './config.js';
@@ -78,22 +78,7 @@ export async function awsPrices(region: string) {
     ))
       for (const offer of page.InstanceTypeOfferings ?? [])
         if (offer.InstanceType) listed.add(offer.InstanceType);
-    const spots = new Map<string, number>();
-    // Use the highest current zonal quote as the regional ceiling.
-    const zones = new Map<string, { time: number; price: number; type: string }>();
-    for (let offset = 0; offset < instances.length; offset += 100) {
-      for await (const page of paginateDescribeSpotPriceHistory(
-        { client: ec2 },
-        { InstanceTypes: instances.slice(offset, offset + 100), ProductDescriptions: ['Linux/UNIX'], StartTime: new Date() },
-      ))
-        for (const item of page.SpotPriceHistory ?? []) {
-          const key = item.InstanceType + '/' + item.AvailabilityZone;
-          const time = item.Timestamp?.getTime() ?? 0;
-          if (item.InstanceType && time > (zones.get(key)?.time ?? -1))
-            zones.set(key, { type: item.InstanceType, price: Number(item.SpotPrice), time });
-        }
-    }
-    for (const z of zones.values()) spots.set(z.type, Math.max(z.price, spots.get(z.type) ?? 0));
+    const spots = await regionalSpotPrices(ec2, instances);
     const rows = [];
     const offered = instances.filter((i) => listed.has(i));
     for (let offset = 0; offset < offered.length; offset += 16) {

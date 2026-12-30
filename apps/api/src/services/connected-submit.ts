@@ -6,8 +6,9 @@ import { batchRuns, cloudConnections, deployments, jobs, type Database } from '@
 import { ApiError, submitRequest } from '@scope/shared';
 import { AwsProvider } from './aws-provider.js';
 import { estimate } from './pricing.service.js';
-import { connection, awsCredentials, executorConfig, quotaCheck } from './connections.js';
+import { approvedImage, connection, awsCredentials, executorConfig, quotaCheck } from './connections.js';
 import { runnerQuote, submitRunner } from './runner-jobs.js';
+import { connectedSpotPrices } from './aws-spot.js';
 import { awsInstance } from '../market/config.js';
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -17,6 +18,14 @@ async function selectConnectedPool(
   d: typeof deployments.$inferSelect,
   o: z.output<typeof submitRequest>['options'],
 ) {
+  if (!approvedImage(config.trustedImages, d.containerImage))
+    throw new ApiError('FORBIDDEN', 'Use an immutable image approved in the AWS runner trustedImages list');
+  if (
+    o.mode === 'batch' ||
+    (o.allowedProviders && !o.allowedProviders.includes('aws')) ||
+    (o.allowedRegions && !o.allowedRegions.includes(c.region))
+  )
+    throw new ApiError('CONFLICT', 'The selected connection cannot satisfy the job placement options');
   const credentials = awsCredentials(c);
   const candidates = config.pools
     .filter(
@@ -25,12 +34,19 @@ async function selectConnectedPool(
         p.cards >= d.gpuCount &&
         p.vram >= (d.minVramGb ?? 0) &&
         (!p.spot || o.allowSpot) &&
-        (p.spot || !(o.spotOnly || o.mode === 'spot' || (o.allowSpot && !o.onDemandFallback))) &&
-        (o.maxPricePerHour === undefined || p.hourlyMicros / 1e6 <= o.maxPricePerHour),
-    )
+        (p.spot || !(o.spotOnly || (o.allowSpot && !o.onDemandFallback))),
+    );
+  const types = [...new Set(candidates.filter(p => p.spot).map(awsInstance).filter((t): t is string => !!t))];
+  const rates = types.length ? await connectedSpotPrices(c.region, types).catch(() => new Map<string, number>()) : new Map<string, number>();
+  let reason = 'No configured GPU pool satisfies the deployment requirements or price limit';
+  const priced = candidates.flatMap(p => {
+    if (!p.spot) return [{ ...p, demandMicros: p.hourlyMicros }];
+    const usd = rates.get(awsInstance(p) ?? '');
+    if (!usd) { reason = 'No current AWS Spot quote is available for the selected region and instance'; return []; }
+    return [{ ...p, demandMicros: p.hourlyMicros, hourlyMicros: Math.max(1, Math.round(usd * 1e6 / p.cards)) }];
+  }).filter(p => o.maxPricePerHour === undefined || p.hourlyMicros * d.gpuCount / 1e6 <= o.maxPricePerHour)
     .sort((a, b) => Number(!!b.spot) - Number(!!a.spot) || a.hourlyMicros - b.hourlyMicros);
-  let reason = 'No configured GPU pool satisfies the deployment requirements';
-  for (const p of candidates) {
+  for (const p of priced) {
     const instance = awsInstance(p);
     if (!instance) continue;
     const quota = await quotaCheck(c.region, instance, !!p.spot, credentials).catch(() => {
@@ -52,6 +68,14 @@ async function selectConnectedPool(
     return { p, instance };
   }
   throw new ApiError('CONFLICT', reason);
+}
+function executionBudget(d: typeof deployments.$inferSelect, p: { spot?: boolean; hourlyMicros: number }) {
+  const attempts = p.spot ? 1 : 3;
+  const reserve = calculateCostMicros(
+    BigInt(Math.max(60, d.timeoutSeconds) * d.gpuCount * attempts) * 1000n,
+    p.hourlyMicros,
+  ).totalCostUsd;
+  return { attempts, reserve };
 }
 export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, maxCostUsd?: number) {
     const cap = z.coerce
@@ -98,8 +122,11 @@ export async function estimateConnected(
     awsCredentials(c),
   );
   try {
-    const quote = await estimate(db, d, input, !!p.spot, aws);
-    return { ...quote, estimates: quote.estimates.map((row) => ({ ...row, isSpot: !!p.spot })) };
+    const quote = await estimate(db, d, input, !!p.spot, aws, p);
+    const { reserve, attempts } = executionBudget(d, p);
+    if (o.maxCostUsd !== undefined && Number(reserve) > o.maxCostUsd)
+      throw new ApiError('CONFLICT', 'Maximum projected execution charges exceed the job budget');
+    return { ...quote, reservedCostUsd: reserve, attempts };
   } finally {
     aws.close();
   }
@@ -125,30 +152,12 @@ export async function submitConnected(
   if (!c) throw new ApiError('CONFLICT', 'Select a verified provider connection owned by this workspace');
   if (c.provider !== 'aws') return submitRunner(tx, c, d, body);
   const config = await executorConfig(c);
-  if (
-    !config.trustedImages?.includes(d.containerImage) ||
-    !/@sha256:[a-f0-9]{64}$/.test(d.containerImage)
-  )
-    throw new ApiError(
-      'FORBIDDEN',
-      'Use an immutable image approved in the AWS runner trustedImages list',
-    );
   const o = body.options;
-  if (
-    o.mode === 'batch' ||
-    (o.allowedProviders && !o.allowedProviders.includes('aws')) ||
-    (o.allowedRegions && !o.allowedRegions.includes(c.region))
-  )
-    throw new ApiError('CONFLICT', 'The selected connection cannot satisfy the job placement options');
   const credentials = awsCredentials(c);
   const aws = new AwsProvider(config, process.env.SCOPE_PUBLIC_ORIGIN, credentials);
   try {
     const { p, instance } = await selectConnectedPool(config, c, d, o);
-    const attempts = p.spot ? 1 : 3;
-    const reserve = calculateCostMicros(
-      BigInt(Math.max(60, d.timeoutSeconds) * d.gpuCount * attempts) * 1000n,
-      p.hourlyMicros,
-    ).totalCostUsd;
+    const { attempts, reserve } = executionBudget(d, p);
     await reserveWorkspace(tx, orgId, reserve, o.maxCostUsd);
     const id = randomUUID();
     const run = aws.prepare(id, d, body.input, body.priority, p);
@@ -178,7 +187,9 @@ export async function submitConnected(
           gpu: p.gpu,
           instanceType: instance,
           spot: !!p.spot,
-          pricePerHour: p.hourlyMicros / 1e6,
+          pricePerHour: p.hourlyMicros * d.gpuCount / 1e6,
+          ...(p.spot && { priceBasis: 'regional-spot-quote' as const, hostCards: p.cards,
+            demandMicros: p.demandMicros }),
           quotedAt: new Date().toISOString(),
           vsAws: null,
           vsBestAlternative: null,

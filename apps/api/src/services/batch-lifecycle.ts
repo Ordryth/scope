@@ -1,5 +1,5 @@
-import { and, asc, eq, isNotNull, lte, sql } from 'drizzle-orm';
-import { batchRuns, finishJob, jobs, type Database } from '@scope/db';
+import { and, asc, eq, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { batchRuns, finishJob, jobs, spotAttempts, type Database } from '@scope/db';
 import { AwsProvider, meteredMs, scopeState } from './aws-provider.js';
 import { jobProvider } from './connections.js';
 import { interrupted } from '../market/scheduler.js';
@@ -49,7 +49,20 @@ export async function advanceBatchJob(db: Database, fallback: AwsProvider | unde
       const cards = job.executionGpuCount!;
       const gpuMs = meteredMs(detail, cards);
       const completedAt = detail.stoppedAt ? new Date(detail.stoppedAt) : new Date();
-      const common = { gpuMs, completedAt, hourlyMicros: run.hourlyMicros, notify: true };
+      let hourlyMicros = run.hourlyMicros;
+      if (gpuMs > 0n && job.placement?.priceBasis === 'regional-spot-quote' && job.placement.hostCards) {
+        const rate = await aws.spotRate(detail, job.placement.instanceType, job.placement.hostCards).catch(() => undefined);
+        if (rate !== undefined && rate > 0) {
+          hourlyMicros = rate;
+          if (!job.connectionId) {
+            await tx.update(spotAttempts).set({ hourlyMicros: rate })
+              .where(and(eq(spotAttempts.jobId, id), isNull(spotAttempts.endedAt)));
+          }
+          await tx.update(jobs).set({ placement: { ...job.placement, priceBasis: 'zonal-spot-history',
+            pricePerHour: rate * cards / 1e6 } }).where(eq(jobs.id, id));
+        }
+      }
+      const common = { gpuMs, completedAt, hourlyMicros, notify: true };
       if(state==='failed' && !run.cancelRequested && detail.statusReason==='SCOPE spot capacity timeout' &&
         await interrupted(tx,job,gpuMs,job.placement!.instanceType,completedAt,'no-capacity')){
         await tx.update(batchRuns).set({nextPollAt:null}).where(cursor);return;

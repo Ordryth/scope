@@ -1,6 +1,8 @@
 # SCOPE CLI
 
-Use Node.js 20 or newer. From the SCOPE checkout, install the workspace, build the CLI, and link the `scope` executable:
+Use Node.js 20 or newer. To install on a laptop, open the [SCOPE CLI setup guide](https://scope.imagica.co.in/setup/cli). It serves an installable package and provides commands for Windows, macOS, and Linux. You can browse GPU prices before signing in.
+
+To develop the CLI from a SCOPE checkout, install the workspace, build the CLI, and link the `scope` executable:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -12,6 +14,8 @@ npm link
 Start your SCOPE API separately. The default API address is `http://127.0.0.1:3000`. To use a hosted API, run `scope config set apiUrl https://scope.example.com`.
 
 ## Deploy and run
+
+CLI 0.2.0 registers the pushed registry digest and checks whether each verified workspace runner approves that exact image. To check one runner, use `scope deploy --repository REPOSITORY --connection ID`. Approve the printed digest in your runner configuration before estimating or running it. The [first-job walkthrough](https://scope.imagica.co.in/setup/first-job) selects the account by name and supplies the repeat command.
 
 In a project with a Dockerfile:
 
@@ -66,3 +70,7 @@ Spot requests require platform support. The current AWS dev provider returns an 
 Login masks interactive input, validates the key and saves it in `~/.scope/config.json`. The file is created with owner-only permissions on POSIX. Windows uses the profile directory's ACLs. A saved key is scoped to its API origin. Config output omits credentials. For CI, use `SCOPE_API_URL` and `SCOPE_API_KEY`, or provide the key on standard input to `scope login`. Logout clears saved credentials; environment variables belong to the calling shell.
 
 The local CLI uses the updated API and database migration. For other installations, migrate, publish the streaming launcher, apply the Terraform changes and export the refreshed executor settings before restarting the API. See the [deployment guide](../../deploy/terraform/README.md).
+
+### Retrying a run
+
+The CLI prints a request ID before submitting. If the connection drops, repeat your original command with the same `--request-id` to retrieve the job. In automation, choose a unique ID for each intended run and persist it before calling the CLI. Reusing it with different input returns HTTP 409.

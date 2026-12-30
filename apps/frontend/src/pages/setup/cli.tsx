@@ -1,4 +1,1 @@
-import dynamic from 'next/dynamic';
-export default dynamic(() => import('../../features/cli-setup').then((module) => module.CliSetup), {
-  ssr: false,
-});
+export { CliSetup as default } from '../../features/cli-setup';

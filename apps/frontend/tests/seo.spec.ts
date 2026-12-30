@@ -29,7 +29,7 @@ test.use({ baseURL: 'http://127.0.0.1:5189', javaScriptEnabled: false });
 const origin = 'https://scope.example.test';
 
 test('public pages include readable HTML, canonical links and share metadata without JavaScript', async ({ page }) => {
-  for (const path of ['/', '/gpus', '/gpus/l4', '/pricing']) {
+  for (const path of ['/', '/gpus', '/gpus/l4', '/pricing', '/setup/cli', '/setup/cloud']) {
     const response = await page.goto(path + '?ref=shared');
     expect(response?.status()).toBe(200);
     await expect(page.locator('h1')).toBeVisible();
@@ -50,7 +50,7 @@ test('sitemap lists real public pages and private, missing and unavailable pages
   const sitemap = await request.get('/sitemap.xml');
   expect(sitemap.headers()['content-type']).toContain('application/xml');
   const entries = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
-  expect(entries.sort()).toEqual(['/', '/gpus', '/gpus/l4', '/pricing'].map(path => origin + path));
+  expect(entries.sort()).toEqual(['/', '/gpus', '/gpus/l4', '/pricing', '/setup/cli', '/setup/cloud'].map(path => origin + path));
   for (const [path, status] of [['/login', 200], ['/jobs/private', 200], ['/missing', 404], ['/gpus/missing', 404], ['/gpus/offline', 503]] as const) {
     expect((await page.goto(path))?.status()).toBe(status);
     await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);

@@ -10,7 +10,7 @@ import { clean, input, logs, monthRange, run } from './jobs.js';
 
 const cli = new Command('scope')
   .description('Deploy containers and run GPU jobs with SCOPE')
-  .version('0.1.0')
+  .version('0.2.1')
   .showHelpAfterError()
   .showSuggestionAfterError();
 function identity(me: Identity) {
@@ -76,6 +76,7 @@ cli
   .description('Build and push the project image, then create or update the deployment')
   .option('--gpu <type>', 'Override the GPU in scope.yaml')
   .option('--repository <image-path>', 'Target ECR, Artifact Registry or ACR repository')
+  .option('--connection <id>', 'Check image approval on this workspace connection')
   .action((options) => deploy(options));
 
 function amount(value: string) {
@@ -141,6 +142,7 @@ cli
   .option('--max-interruptions <count>','Maximum spot interruptions',amount)
   .option('--checkpoint-interval <seconds>','Interval between checkpoint uploads',amount)
   .addOption(new Option('--provider <provider>', 'Restrict execution to one cloud').choices(providers))
+  .option('--request-id <id>', 'Reuse a submission ID to retry a run without launching another job')
   .option('--max-price <usd>', 'Maximum cloud USD/hour for all requested GPUs', amount)
   .option('--wait', 'Wait and display result and cost')
   .action(run);

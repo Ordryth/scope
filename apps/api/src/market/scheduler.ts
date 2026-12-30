@@ -191,6 +191,7 @@ export async function place(tx: Tx, j: Job, plan: Plan, market: Market, initial 
     gpu: r.gpu,
     instanceType: r.instanceType,
     spot: c.estimate.isSpot,
+    ...(c.target.aws && c.estimate.isSpot && { priceBasis: 'regional-spot-quote' as const, hostCards: r.cards }),
     pricePerHour: c.estimate.price,
     quotedAt: r.updatedAt.toISOString(),
     vsAws: q.vsAws,

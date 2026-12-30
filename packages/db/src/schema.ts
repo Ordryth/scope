@@ -123,6 +123,8 @@ export const workers = pgTable('workers', {
 /** Job requests, execution metadata and results. */
 export const jobs = pgTable('jobs', {
   id: id(),
+  submissionKey: varchar('submission_key', { length: 128 }),
+  submissionHash: varchar('submission_hash', { length: 64 }),
   orgId: orgId(),
   deploymentId: uuid('deployment_id').notNull(),
   connectionId: uuid('connection_id'),
@@ -138,6 +140,7 @@ export const jobs = pgTable('jobs', {
   costBreakdown: jsonb('cost_breakdown'),
   placement: jsonb('placement').$type<{
     provider: string; region: string; gpu: string; instanceType: string; spot: boolean;
+    priceBasis?: 'regional-spot-quote' | 'zonal-spot-history'; hostCards?: number; demandMicros?: number;
     pricePerHour: number; quotedAt: string; vsAws: number | null; vsBestAlternative: number | null;
   }>(),
   priority: integer('priority').default(10).notNull(),
@@ -172,6 +175,7 @@ export const jobs = pgTable('jobs', {
     foreignColumns: [workers.orgId, workers.deploymentId, workers.id],
   }),
   foreignKey({name:'jobs_connection_fk',columns:[t.orgId,t.connectionId],foreignColumns:[cloudConnections.orgId,cloudConnections.id]}),
+  uniqueIndex('jobs_org_submission_key').on(t.orgId, t.submissionKey).where(sql`${t.submissionKey} is not null`),
   unique('jobs_org_id_id').on(t.orgId, t.id),
   check('jobs_priority', sql`${t.priority} between 1 and 100`),
   check('jobs_status', sql`${t.status} in ('pending', 'queued', 'running', 'interrupted', 'completed', 'failed', 'cancelled')`),

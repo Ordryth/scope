@@ -14,7 +14,7 @@ import { reconcileJobs } from './services/job.service.js';
 export function buildServer(ready: () => Promise<void>, services?: Services) {
   const app = Fastify({ logger: { redact: ['req.headers.authorization','req.headers.cookie','res.headers.set-cookie'], serializers: { req: req => ({method:req.method,url:req.url?.split('?')[0]}) } } });
   const origins = process.env.SCOPE_DASHBOARD_ORIGINS?.split(',').map(s=>s.trim()).filter(Boolean);
-  if (origins?.length) app.register(cors,{origin:origins,methods:['GET','POST','PATCH','DELETE'],allowedHeaders:['Authorization','Content-Type']});
+  if (origins?.length) app.register(cors,{origin:origins,methods:['GET','POST','PATCH','DELETE'],allowedHeaders:['Authorization','Content-Type','Idempotency-Key']});
   app.addHook('onSend',async(req,reply)=>{if(req.url.startsWith('/v1/'))reply.header('Cache-Control','private, no-store');});
   registerErrors(app);
   registerHealth(app, ready);
