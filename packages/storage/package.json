@@ -16,6 +16,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.968.0"
+    "@aws-sdk/client-s3": "3.1197.0"
   }
 }
