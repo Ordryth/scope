@@ -11,7 +11,7 @@ export const publicPages = {
   },
   '/pricing': {
     title: 'GPU pricing and job cost calculator | SCOPE',
-    description: 'Estimate GPU compute costs by model and runtime. Compare regional spot and on-demand quotes and inspect SCOPE’s per-second billing rates.',
+    description: 'SCOPE is free. Estimate GPU costs in your own cloud account by comparing regional spot and on-demand rates for your workload.',
   },
   '/setup/cloud': {
     title: 'GPU runner setup guides for five cloud providers | SCOPE',

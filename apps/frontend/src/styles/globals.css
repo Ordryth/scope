@@ -1005,6 +1005,12 @@ tbody tr:hover {
 .cli-guide .image-digest { display: block; overflow-wrap: anywhere; margin: 10px 0; }
 .cli-guide section[id] { scroll-margin-top: 90px; }
 .provider-guide-nav { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 18px; }
+.provider-guide-nav a { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; scroll-margin-top: 90px; }
+.provider-guide-nav a:hover, .provider-guide-nav a[aria-current] { background: var(--ink); color: white; }
+.cli-guide h3 { margin: 20px 0 8px; }
+.cli-guide section > div > p { margin: 8px 0; }
+.cli-guide ol { padding-inline-start: 1.5rem; line-height: 1.6; }
+.cli-guide li + li { margin-top: 8px; }
 .cli-platform { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: 22px 0 4px; border-radius: 12px; background: var(--soft); }
 .cli-platform button { background: transparent; border-color: transparent; border-radius: 9px; }
 .cli-platform button[aria-pressed='true'] { background: var(--surface); border-color: var(--line); }

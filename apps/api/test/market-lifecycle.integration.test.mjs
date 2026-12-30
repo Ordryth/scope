@@ -143,7 +143,7 @@ describe.skipIf(!process.env.DATABASE_URL)('marketplace HTTP to cloud settlement
     expect(result).toMatchObject({
       status: 'completed',
       providerUsed: 'coreweave',
-      cost: { gpuSeconds: 5, pricePerHour: 3.6, totalCostUsd: '0.006250' },
+      cost: { gpuSeconds: 5, pricePerHour: 3.6, totalCostUsd: '0.005000', scopeFeeUsd: '0.000000' },
     });
     expect(
       (
@@ -210,10 +210,10 @@ describe.skipIf(!process.env.DATABASE_URL)('marketplace HTTP to cloud settlement
     const j = (await db.select().from(jobs).where(eq(jobs.id, id)))[0];
     expect(j.costBreakdown).toMatchObject({
       gpuSeconds: 6,
-      totalCostUsd: '0.003750',
+      totalCostUsd: '0.003000',
       interruptions: 1,
       saved: '50.0%',
-      onDemandWouldBe: 0.0075,
+      onDemandWouldBe: 0.006,
     });
     expect(j.costBreakdown.resumedFrom).toContain('checkpoint-1700000000004');
     expect(await db.select().from(usageRecords).where(eq(usageRecords.jobId, id))).toHaveLength(2);

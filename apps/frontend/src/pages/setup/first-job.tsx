@@ -7,7 +7,7 @@ import { dollars, request, submitJob } from '../../lib/api';
 import { useConnections, type Connection } from '../../lib/connections';
 
 type Example = { deploymentId: string; image: string; pools: { gpu: string; vram: number; instance?: string }[] };
-type Quote = { reservedCostUsd: string; attempts: number; estimates: { option: string; estimatedSeconds: number; estimatedCostUsd: number; cloudCostUsd: string; scopeFeeUsd: string }[] };
+type Quote = { reservedCostUsd: string; attempts: number; estimates: { option: string; estimatedSeconds: number; estimatedCostUsd: number }[] };
 
 function ExampleRun({ account }: { account: Connection }) {
   const router = useRouter();
@@ -39,14 +39,14 @@ function ExampleRun({ account }: { account: Connection }) {
       {review.data && <>
         <p><strong>Compatible hardware</strong> · {review.data.example.pools.map(p => [p.instance, p.gpu.toUpperCase(), p.vram + ' GB'].filter(Boolean).join(' / ')).join(', ')} · On-demand</p>
         <details><summary>Approved model image</summary><code className="image-digest">{review.data.example.image}</code></details>
-        <p><strong>Estimated job cost {dollars(review.data.quote.estimatedCostUsd)}</strong> at the {review.data.quote.estimatedSeconds}s planning runtime, including {dollars(review.data.quote.cloudCostUsd)} compute and {dollars(review.data.quote.scopeFeeUsd)} SCOPE fee.</p>
-        <p>The workspace reserves {dollars(review.data.reserve)} for up to {review.data.attempts} attempts of 120s each. The job records actual execution time. AWS infrastructure and idle time can add separate charges.</p>
+        <p><strong>Estimated AWS compute cost {dollars(review.data.quote.estimatedCostUsd)}</strong> for about {review.data.quote.estimatedSeconds}s. SCOPE is free.</p>
+        <p>This run counts up to {dollars(review.data.reserve)} toward your workspace’s cloud spending limit for {review.data.attempts} attempts of 120s each. AWS may also charge for idle time, storage and networking.</p>
         {start.data ? <Link className="link" href={'/jobs/' + start.data.id}>View submitted job</Link> :
           <button className="primary" disabled={start.isPending} onClick={() => {
             if (sending.current) return;
             sending.current = true;
             start.mutate();
-          }}>{start.isPending ? 'Submitting…' : 'Start billable GPU job'}</button>}
+          }}>{start.isPending ? 'Submitting…' : 'Run on AWS'}</button>}
         {start.isError && <p className="notice" role="alert">{start.error.message} <Link className="link" href="/jobs">Check recent jobs</Link> before trying again.</p>}
       </>}
     </section>
@@ -64,7 +64,7 @@ export default function FirstJob() {
       return <>
         <section>
           <h2>Choose a verified AWS connection</h2>
-          {accounts.length ? <label>Billing connection<select value={account?.id ?? ''} onChange={e => select(e.target.value)}>
+          {accounts.length ? <label>AWS account<select value={account?.id ?? ''} onChange={e => select(e.target.value)}>
             <option value="">Select an account</option>
             {accounts.map(c => <option key={c.id} value={c.id}>{c.name} · {c.region} · {c.account}</option>)}
           </select></label> : <p>Connect and verify an AWS runner with an A10G pool to use this example.</p>}

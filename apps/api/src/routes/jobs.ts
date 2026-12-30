@@ -9,7 +9,7 @@ import { artifactUrl } from '../market/artifacts.js';
 import { quote } from '../market/router.js';
 import type { SavedSpec } from '../market/lifecycle.js';
 import type { Market } from '../market/config.js';
-import { batchRuns, jobs, outputs, type Database } from '@scope/db';
+import { batchRuns, jobs, organizations, outputs, type Database } from '@scope/db';
 import { localJobStorage } from '@scope/storage';
 import type { createJobQueue } from '@scope/queue';
 import { ApiError, estimateRequest, httpUrl, jobResponse, money, pageFields, pageResponse, resourceId, singleCursor, status, submitRequest, uuidPart } from '@scope/shared';
@@ -23,7 +23,7 @@ const estimateResponse = z.object({
   recommendation: z.literal('balanced'), estimates: z.array(z.object({
     option: z.enum(['fastest','balanced','cheapest']), provider: z.string(), region: z.string(), gpuType: z.string(),
     isSpot: z.boolean(), estimatedSeconds: z.number(), estimatedCostUsd: z.number(), cloudCostUsd: money, scopeFeeUsd: money,
-    coldStartSeconds: z.number(), confidence: z.number().min(0).max(1),
+    coldStartSeconds: z.number(), confidence: z.number().min(0).max(1), basis: z.string().optional(),
   })),
 });
 
@@ -45,11 +45,14 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
     const body = validate(estimateRequest, r.body);
     const d = await findDeployment(db,r.orgId,body.deploymentId);
     if (body.connectionId) return estimateConnected(db,r.orgId,body.connectionId,d,body.input,body.options);
-    if (market) {
+    const [org] = await db.select({ required: organizations.requiresConnection })
+      .from(organizations).where(eq(organizations.id, r.orgId));
+    if (org?.required) throw new ApiError('CONFLICT', 'Select a verified provider connection to estimate this job');
+    if (market && (aws || market.pools.length)) {
       const { estimates, recommendation } = await quote(db,market,d,body.input,body.options);
       return { estimates, recommendation };
     }
-    return estimateResponse.parse(await estimate(db,d,body.input,body.options.allowSpot,aws));
+    return estimateResponse.parse(estimate(d,body.input,aws));
   });
   app.get('/jobs', read, async r => pageResponse(jobResponse).parse(await service.list(r.orgId, validate(query, r.query))));
   async function history(id:string){

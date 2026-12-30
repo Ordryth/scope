@@ -235,7 +235,7 @@ export function Connections() {
                         <tr>
                           {[
                             'Connection',
-                            'Billing account',
+                            'Cloud account',
                             'Region',
                             'Status',
                             'Last tested',
@@ -360,7 +360,7 @@ export function useRunAccount(open: boolean) {
   const field = (
     <div className="run-account">
       <label>
-        Billing account
+        Cloud account
         <select value={id} onChange={(e) => select(e.target.value)}>
           <option value="">
             {q.data?.requiresConnection
@@ -384,10 +384,10 @@ export function useRunAccount(open: boolean) {
         {id && valid && selected
           ? 'Billed to ' + selected.account + ' · ' + selected.region
           : id
-            ? 'Choose another billing account.'
+            ? 'Choose another verified cloud account.'
             : q.data?.requiresConnection
               ? 'Select the account your provider will bill.'
-              : 'Cloud charges go to the account configured by your workspace operator. Its account ID is unavailable here. The region will appear when placement is known.'}
+              : 'Your workspace operator configures the default execution environment. Review the placement estimate for any cloud costs.'}
       </small>
       {q.data?.requiresConnection && !id && (
         <Link className="link" href="/settings/cloud-connections">

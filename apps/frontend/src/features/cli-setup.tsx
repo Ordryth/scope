@@ -5,6 +5,8 @@ import cliPackage from '../../../cli/package.json';
 import { CopyCode } from '../components/copy-code';
 import { base, hostedSession, type Identity } from '../lib/api';
 import { siteOrigin } from '../lib/seo';
+import { guides } from '../lib/connections';
+import { guideOrder } from './provider-commands';
 
 const tasks = [
   { name: 'Run your first GPU job', description: 'Try a CUDA check on AWS', to: '/setup/first-job', icon: Cpu },
@@ -93,10 +95,15 @@ export function CliSetup({ me }: { me?: Identity }) {
         <CopyCode label="Copy workspace commands" code={`${scope} whoami\n${scope} deployments list\n${scope} connections`} />
       </section>
       <section>
-        <h2>4. Run your first GPU job</h2>
-        <p>Select your AWS connection by name to estimate a CUDA check, start it, and copy the command to repeat it on this laptop.</p>
+        <h2>4. Connect your cloud and run a job</h2>
+        <p>Choose your provider for copyable commands to sign in, prepare GPU resources, verify the connection and run your model.</p>
+        <nav className="provider-guide-nav" aria-label="Cloud CLI guides">
+          {guideOrder.map(id => <Link key={id} href={'/setup/cloud' + (windows ? '' : '?shell=bash') + '#' + id}>
+            {guides[id].name}
+          </Link>)}
+        </nav>
+        <p>Already have a verified AWS connection? Use the CUDA example for your first run.</p>
         <Link className="link" href="/setup/first-job">Open the first-job walkthrough</Link>
-        <p>Setting up a runner? <Link className="link" href="/setup/cloud">Read the cloud provider guides</Link>.</p>
       </section>
     </article>
   );

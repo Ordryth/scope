@@ -88,8 +88,8 @@ export function jobService(db: Database, queue: Queue, onFailure: (err: unknown)
     }
     if (body.options.spotOnly || body.options.mode==='batch' || body.options.allowedProviders || body.options.allowedRegions || body.options.maxPricePerHour !== undefined)
       throw new ApiError('CONFLICT','Cloud marketplace execution is not configured');
-    if (body.options.maxCostUsd !== undefined) {
-      const options = await estimate(tx, d, body.input, body.options.allowSpot, aws);
+    if (aws && body.options.maxCostUsd !== undefined) {
+      const options = estimate(d, body.input, aws);
       const choice = body.options.mode === 'spot' ? 'cheapest' : body.options.mode;
       if (options.estimates.find(e => e.option === choice)!.estimatedCostUsd > body.options.maxCostUsd)
         throw new ApiError('CONFLICT', 'Estimated cost exceeds the job budget');

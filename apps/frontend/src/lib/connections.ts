@@ -126,6 +126,6 @@ export function useConnections(enabled = true) {
 export function routeOptions(id: string, connections: Connection[], allowed: boolean) {
   if (!id) return {};
   if (!allowed || !connections.some((c) => c.id === id && c.status === 'verified'))
-    throw Error('Select an available, verified billing account.');
+    throw Error('Select an available, verified cloud account.');
   return { connectionId: id };
 }

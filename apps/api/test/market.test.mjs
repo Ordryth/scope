@@ -101,7 +101,7 @@ describe('regional marketplace', () => {
     expect(q.estimates.map((e) => e.eligible)).toEqual([true, false, false]);
     expect(q.vsAws).toBe(66.67);
     expect(q.vsBestAlternative).toBe(50);
-    expect(q.selected.estimate.estimatedCostUsd).toBeCloseTo(((1.5 * 13) / 3600) * 1.25, 6);
+    expect(q.selected.estimate.estimatedCostUsd).toBeCloseTo((1.5 * 13) / 3600, 6);
   });
   test('never dispatches to stale, unavailable, unconfigured or incompatible inventory', () => {
     for (const r of [

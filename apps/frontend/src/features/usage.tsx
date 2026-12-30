@@ -179,7 +179,7 @@ export function Overview() {
     <>
       <Head
         title="Overview"
-        sub="Job activity, GPU time, and spend across your workspace."
+        sub="Job activity, GPU time, and estimated cloud costs across your workspace."
         actions={
           <span className="date-pill">
             <CalendarDays size={15} />
@@ -217,8 +217,8 @@ export function Overview() {
                   icon={Clock3}
                 />
                 <Metric
-                  title="Total spend"
-                  value={dollars(u.data?.summary.totalCostUsd)}
+                  title="Estimated cloud cost"
+                  value={dollars(u.data?.summary.totalCloudCostUsd)}
                   detail="USD this month"
                   icon={Coins}
                 />
@@ -278,7 +278,7 @@ export function Usage() {
     <>
       <Head
         title="Usage & costs"
-        sub="Explore metered GPU usage and export deployment costs."
+        sub="SCOPE is free. Track GPU usage and estimated compute costs for your connected cloud accounts."
         actions={
           <button
             disabled={!valid || !a.data}
@@ -322,9 +322,9 @@ export function Usage() {
                   icon={Clock3}
                 />
                 <Metric
-                  title="Total spend"
-                  value={dollars(v.summary.totalCostUsd)}
-                  detail="Including platform fees"
+                  title="Estimated cloud cost"
+                  value={dollars(v.summary.totalCloudCostUsd)}
+                  detail="USD for the selected period"
                   icon={Coins}
                 />
               </div>
@@ -338,10 +338,10 @@ export function Usage() {
                     <dt>Cloud cost</dt>
                     <dd>{dollars(v.summary.totalCloudCostUsd)}</dd>
                   </div>
-                  <div>
-                    <dt>Platform fees</dt>
+                  {Number(v.summary.totalScopeFeeUsd) > 0 && <div>
+                    <dt>Historical SCOPE fees</dt>
                     <dd>{dollars(v.summary.totalScopeFeeUsd)}</dd>
-                  </div>
+                  </div>}
                   <div>
                     <dt>Completed jobs</dt>
                     <dd>{v.summary.completedJobs}</dd>

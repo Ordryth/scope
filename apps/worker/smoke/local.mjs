@@ -115,7 +115,8 @@ try {
   const done = await api('jobs/'+good.id);
   assert.equal(done.status,'completed');
   assert.equal(done.providerUsed,'local');
-  assert.ok(done.cost.gpuSeconds >= 2 && Number(done.cost.totalCostUsd) > 0);
+  assert.ok(done.cost.gpuSeconds >= 2);
+  assert.equal(Number(done.cost.totalCostUsd), 0);
   assert.equal(events.get(good.id)?.status,'completed');
   const download = await globalThis.fetch(done.outputUrl,{headers:{authorization:'Bearer '+token}});
   assert.equal(download.headers.get('content-type'),'application/x-tar');

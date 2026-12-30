@@ -237,16 +237,16 @@ cli
       await client(false)
     ).request<{
       offers?: {provider:string;region:string;type:string;instanceType:string;price:number|null;spotPrice:number|null;stale:boolean}[];
-      pricing: { gpuType: string; vramGb: number; cloudRatePerHour: string; scopeRatePerMinute: string }[];
+      pricing: { gpuType: string; vramGb: number; cloudRatePerHour: string; cloudRatePerSecond: string }[];
     }>('/pricing');
     if (response.offers?.length) {
       console.log('PROVIDER\tREGION\tGPU\tINSTANCE\tUSD/GPU-HOUR\tSPOT\tRATE');
       for (const o of response.offers) console.log([o.provider,o.region,o.type,o.instanceType,o.price ?? '-',o.spotPrice ?? '-',o.stale ? 'stale' : 'current'].join('\t'));
       return;
     }
-    console.log('GPU\tVRAM (GB)\tCLOUD USD/HOUR\tSCOPE USD/MIN');
+    console.log('GPU\tVRAM (GB)\tCLOUD USD/HOUR\tCLOUD USD/SECOND');
     for (const p of response.pricing)
-      console.log([p.gpuType, p.vramGb, p.cloudRatePerHour, p.scopeRatePerMinute].join('\t'));
+      console.log([p.gpuType, p.vramGb, p.cloudRatePerHour, p.cloudRatePerSecond].join('\t'));
   });
 
 const config = cli.command('config').description('Configure apiUrl and ecrRepository');

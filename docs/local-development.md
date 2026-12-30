@@ -84,11 +84,11 @@ Enter `.exit` to leave Node. Run `tar -tf scope-result.tar` to see the archived 
 | `pnpm dev:dashboard` | Start only the dashboard on port 5173 using an existing API |
 | `pnpm lint`, `pnpm typecheck` | Run ESLint and TypeScript checks |
 | `pnpm build`, `pnpm test` | Build workspaces and run the test suites |
-| `pnpm --filter @scope/worker test:docker` | Exercise submission, retries, output, billing, and shutdown in disposable containers |
+| `pnpm --filter @scope/worker test:docker` | Exercise submission, retries, output, usage recording, and shutdown in disposable containers |
 | `pnpm db:generate`, `pnpm db:migrate` | Generate a migration after a schema edit and apply pending migrations |
 
 Stop the API and worker with Ctrl+C, then run `docker compose down`. Compose keeps the database and Redis volumes between runs. To inspect the development database, open [Adminer](http://localhost:8080), select PostgreSQL, and use server `postgres` and the database credentials from `.env.example`.
 
 If a port is occupied, set `POSTGRES_PORT`, `REDIS_PORT`, or `ADMINER_PORT` in `.env`. Update `DATABASE_URL` or `REDIS_URL` to match. To bind the Compose services only to localhost, set `COMPOSE_BIND_IP=127.0.0.1`. The API bind address is configured separately by `API_HOST`.
 
-For route scopes, pagination, billing, and worker behavior, see the [local runtime reference](local-runtime.md).
+For route scopes, pagination, usage, and worker behavior, see the [local runtime reference](local-runtime.md).

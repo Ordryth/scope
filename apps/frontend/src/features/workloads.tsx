@@ -364,7 +364,7 @@ export function JobDetail() {
                   ))}
                 </dl>
               </Panel>
-              <Panel title="SCOPE cost breakdown">
+              <Panel title="Execution cost estimate">
                 <dl className="details">
                   {Object.entries({
                     'GPU seconds': j.cost?.gpuSeconds,
@@ -373,9 +373,11 @@ export function JobDetail() {
                       'Execution rate per hour': dollars(j.cost.pricePerHour),
                     }),
                     ...(j.execution?.priceBasis && { 'AWS pricing basis': j.execution.priceBasis === 'zonal-spot-history' ? 'EC2 Spot history in the execution zone' : 'Regional Spot quote (estimated)' }),
-                    'Calculated cloud cost': dollars(j.cost?.cloudCostUsd),
-                    'Platform fee': dollars(j.cost?.scopeFeeUsd),
-                    Total: dollars(j.cost?.totalCostUsd),
+                    'Recorded cost': dollars(j.cost?.totalCostUsd),
+                    ...(Number(j.cost?.scopeFeeUsd) > 0 && {
+                      'Cloud cost': dollars(j.cost?.cloudCostUsd),
+                      'Historical SCOPE fee': dollars(j.cost?.scopeFeeUsd),
+                    }),
                     'Savings vs AWS':
                       j.cost?.savings?.vsAws == null ? '—' : j.cost.savings.vsAws + '%',
                     'Spot savings': j.cost?.saved,
@@ -479,8 +481,8 @@ export function JobDetail() {
             >
               <p>
                 {confirm === 'cancel'
-                  ? 'Cancellation may take a moment. Completed GPU time remains billable.'
-                  : 'The new job uses this deployment, input, and the billing account selected below.'}
+                  ? 'Cancellation may take a moment. For cloud jobs, your provider can charge for resources already used.'
+                  : 'The new job uses this deployment, input, and the cloud account selected below.'}
               </p>
               {confirm === 'rerun' && (
                 <>

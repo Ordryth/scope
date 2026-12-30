@@ -7,7 +7,7 @@
 | Build a container that accepts job input and writes output | [Checkpointed sum example](../examples/checkpointed-job/README.md) |
 | Find the dashboard workflow for a backend feature | [Backend features in the dashboard](dashboard-coverage.md) |
 | Start the dashboard, seed a key, and run your first local job | [Local development](local-development.md) |
-| Look up API scopes, retries, output handling, or billing | [Local runtime](local-runtime.md) |
+| Look up API scopes, retries, output handling, or usage | [Local runtime](local-runtime.md) |
 | Deploy and run a workload from the terminal | [CLI reference](../apps/cli/README.md) |
 | Connect a Google Cloud, Azure, CoreWeave, or Lambda runner | [Provider runner](../deploy/provider-runner/RUNNER.md) |
 | Configure GPU pricing, routing, or checkpointing | [Marketplace](../deploy/marketplace/README.md) and [spot execution](../deploy/marketplace/spot.md) |

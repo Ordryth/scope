@@ -41,7 +41,7 @@ On confirmed interruption SCOPE records the attempt, meters its GPU time and req
 
 Refreshes sample regional spot tariffs every two minutes. SCOPE keeps thirty days of observed prices and groups completed and interrupted spot attempts by provider, GPU, region and UTC hour. Missing observations stay unknown. Batch scheduling uses the observed lower price quartile and sufficiently sampled lower-risk hours when the deadline leaves room. Capacity, application runtime and provider availability determine the actual completion time.
 
-`scope jobs get <id>` returns attempt history, checkpoint references and final cost. Metering sums each attempt at its locked rate. The on-demand comparison applies each attempt's contemporaneous on-demand tariff to the same recorded GPU seconds, including the SCOPE fee on both sides. It excludes storage, network charges and differences in runtime from replay. Missing on-demand quotes produce a null comparison. `GET /v1/usage/spot` reports the organization's observed 30-day success rate, average interruptions and average comparable savings. An empty sample returns null metrics.
+`scope jobs get <id>` returns attempt history, checkpoint references and final cost. Metering sums each attempt at its locked rate. The on-demand comparison applies each attempt's contemporaneous on-demand tariff to the same recorded GPU seconds. It excludes storage, network charges and differences in runtime from replay. Missing on-demand quotes produce a null comparison. `GET /v1/usage/spot` reports the organization's observed 30-day success rate, average interruptions and average comparable savings. An empty sample returns null metrics.
 
 ## Workspace-owned accounts
 

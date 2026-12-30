@@ -18,7 +18,7 @@ test('review a verified account and explicitly start and download the CUDA job',
     if (path === '/cloud-connections/' + id + '/first-job') return route.fulfill({ json: { deploymentId, image: 'registry/model@sha256:' + 'a'.repeat(64), pools: [{ gpu: 'a10g', vram: 24, instance: 'g5.xlarge' }] } });
     if (path === '/jobs/estimate') {
       expect(route.request().postDataJSON()).toEqual(payload);
-      return route.fulfill({ json: { reservedCostUsd: '0.12', attempts: 3, estimates: [{ option: 'balanced', estimatedSeconds: 35, estimatedCostUsd: 0.011, cloudCostUsd: '0.010', scopeFeeUsd: '0.001' }] } });
+      return route.fulfill({ json: { reservedCostUsd: '0.12', attempts: 3, estimates: [{ option: 'balanced', estimatedSeconds: 35, estimatedCostUsd: 0.01, cloudCostUsd: '0.010000', scopeFeeUsd: '0.000000' }] } });
     }
     if (path === '/jobs' && route.request().method() === 'POST') {
       expect(route.request().postDataJSON()).toEqual(payload);
@@ -35,16 +35,16 @@ test('review a verified account and explicitly start and download the CUDA job',
   await page.route(origin + '/result.tar', route => route.fulfill({ headers: { 'Content-Disposition': 'attachment; filename="output.tar"' }, body: 'fixture archive' }));
   await page.goto(origin + '/setup/first-job');
   await expect(page.getByRole('option', { name: /Unverified/ })).toHaveCount(0);
-  await page.getByLabel('Billing connection').selectOption(id);
+  await page.getByLabel('AWS account').selectOption(id);
   await page.getByRole('button', { name: 'Prepare example and estimate' }).click();
-  await expect(page.getByText(/Estimated job cost/)).toContainText('$0.011');
+  await expect(page.getByText(/Estimated AWS compute cost/)).toContainText('$0.01');
   expect(submissionIds).toHaveLength(0);
-  await page.getByRole('button', { name: 'Start billable GPU job' }).click();
+  await page.getByRole('button', { name: 'Run on AWS' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Check recent jobs' })).toBeVisible();
   await page.reload();
-  await page.getByLabel('Billing connection').selectOption(id);
+  await page.getByLabel('AWS account').selectOption(id);
   await page.getByRole('button', { name: 'Prepare example and estimate' }).click();
-  await page.getByRole('button', { name: 'Start billable GPU job' }).click();
+  await page.getByRole('button', { name: 'Run on AWS' }).click();
   await expect(page).toHaveURL(origin + '/jobs/' + jobId);
   expect(submissionIds).toHaveLength(2);
   expect(submissionIds[1]).toBe(submissionIds[0]);

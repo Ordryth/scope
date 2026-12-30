@@ -70,7 +70,7 @@ Select a verified billing account in the Run dialog. The dashboard sends its con
 
 Open a deployment, choose **Run job**, and expand **Scheduling, budget and webhook** to configure a run. The estimate uses the same placement options as submission. Queue priority and the completion webhook apply on submission. A job's detail page shows its provider state, logs, attempt history, checkpoint information when reported, metered costs, and result download.
 
-**Usage** separates cloud charges and platform fees for the selected dates. Spot reliability and savings use the API's rolling 30-day measurement window. **Pricing** lists per-second billing rates and regional offers. The **GPU marketplace** shows provider feed freshness, operator pool configuration, and published hardware with links to each GPU's regional quotes.
+**Usage** shows GPU time and estimated cloud compute costs for the selected dates. SCOPE is free. Spot reliability and savings use the API's rolling 30-day measurement window. **Pricing** lists provider compute rates and regional offers. The **GPU marketplace** shows provider feed freshness, operator pool configuration, and published hardware with links to each GPU's regional quotes.
 
 ## Development and testing
 
@@ -89,4 +89,4 @@ Run `pnpm build` to type-check and build the application. Run `pnpm test:e2e` fo
 
 ## Branding and license
 
-Edit `src/lib/brand.ts` to change the product name, accent color, documentation and source links. The logo assets are in `public/`. `NEXT_PUBLIC_BILLING_URL` optionally links Settings to your managed billing portal. The layout and theme tokens are in `src/styles/globals.css`. Fonts are self-hosted. Licensed under Apache 2.0.
+Edit `src/lib/brand.ts` to change the product name, accent color, documentation and source links. The logo assets are in `public/`. The layout and theme tokens are in `src/styles/globals.css`. Fonts are self-hosted. Licensed under Apache 2.0.

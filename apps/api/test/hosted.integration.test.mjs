@@ -59,6 +59,7 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
       app.inject({ method: 'POST', url: '/v1/jobs', headers, payload: body });
     expect((await submit({ cookie, origin: 'https://foreign.example' }, payload)).statusCode).toBe(403);
     expect((await submit({ cookie, origin }, payload)).statusCode).toBe(409);
+    expect((await app.inject({ method: 'POST', url: '/v1/jobs/estimate', headers: { cookie, origin }, payload })).statusCode).toBe(409);
     const wrong = await submit(
       { cookie, origin },
       { ...payload, connectionId: '00000000-0000-4000-a000-000000000001' },
@@ -76,7 +77,7 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
     ).toBe(204);
     expect((await app.inject({ url: '/v1/me', headers: { cookie } })).statusCode).toBe(401);
   });
-  test('pairs four isolated provider runners, settles one charge per job, and renews output links', async () => {
+  test('pairs four isolated provider runners, records provider costs once per job, and renews output links', async () => {
     const token=randomBytes(32).toString('hex');
     await database.db.insert(browserSessions).values({userId:user.id,digest:createHash('sha256').update(token).digest('hex'),expiresAt:new Date(Date.now()+60000)});
     const userHeaders={cookie:'__Host-scope-session='+token,origin};
@@ -127,7 +128,8 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
       const output=await api('/jobs/'+submit.json().id+'/output?link=1');
       expect(output.json().url).toBe(url);
       const usage=await database.db.select().from(usageRecords).where(eq(usageRecords.jobId,items[0].jobId));
-      expect(usage).toHaveLength(1); expect(usage[0].provider).toBe(provider);
+      expect(usage).toHaveLength(1);
+      expect(usage[0]).toMatchObject({ provider, scopeFeeUsd: '0.000000', costUsd: usage[0].cloudCostUsd });
       other=runner;
     }
   });

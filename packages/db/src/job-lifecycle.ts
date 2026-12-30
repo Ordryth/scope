@@ -45,16 +45,18 @@ export async function finishJob(db: Pick<Database, 'transaction'>, orgId: string
     if (job.status === result.status) return job;
     if (job.status !== 'running' || !job.gpuTypeUsed) throw new Error('Job is not running');
     const updates = getTransitionUpdates(job.status, result.status, result.completedAt);
-    const [price] = await tx.select().from(gpuPrices).where(eq(gpuPrices.gpuType, job.gpuTypeUsed));
+    const hourlyMicros = job.providerUsed === 'local' ? 0 : result.hourlyMicros;
+    const [price] = hourlyMicros === undefined && result.hourlyCents === undefined
+      ? await tx.select().from(gpuPrices).where(eq(gpuPrices.gpuType, job.gpuTypeUsed)) : [];
     const hourlyCents = result.hourlyCents ?? price?.hourlyCents;
-    if (hourlyCents === undefined && result.hourlyMicros === undefined) throw new Error('Missing GPU price');
+    if (hourlyCents === undefined && hourlyMicros === undefined) throw new Error('Missing GPU price');
     await tx.update(spotAttempts).set({gpuMs:result.gpuMs,outcome:result.status,endedAt:result.completedAt ?? new Date()})
       .where(and(eq(spotAttempts.jobId,id),isNull(spotAttempts.endedAt)));
     const attempts=await tx.select().from(spotAttempts).where(eq(spotAttempts.jobId,id)).orderBy(asc(spotAttempts.ordinal));
     const segments=attempts.map(a=>({provider:a.provider,gpu:a.gpu,cost:calculateCostMicros(a.gpuMs ?? 0n,a.hourlyMicros)}));
     const gpuMs=attempts.length ? attempts.reduce((n,a)=>n+(a.gpuMs ?? 0n),0n) : result.gpuMs;
-    if(!segments.length) segments.push({provider:job.providerUsed!,gpu:job.gpuTypeUsed,cost:result.hourlyMicros===undefined
-      ?calculateCost(gpuMs,hourlyCents!):calculateCostMicros(gpuMs,result.hourlyMicros)});
+    if(!segments.length) segments.push({provider:job.providerUsed!,gpu:job.gpuTypeUsed,cost:hourlyMicros===undefined
+      ?calculateCost(gpuMs,hourlyCents!):calculateCostMicros(gpuMs,hourlyMicros)});
     const cost={...segments[0]!.cost};
     if(segments.length>1){
       cost.gpuSeconds=segments.reduce((n,s)=>n+s.cost.gpuSeconds,0);

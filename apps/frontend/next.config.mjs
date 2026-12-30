@@ -35,7 +35,5 @@ export default (phase) => ({
     NEXT_PUBLIC_SITE_URL: publicSiteOrigin(process.env.NEXT_PUBLIC_SITE_URL),
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || process.env.VITE_API_URL || '',
     NEXT_PUBLIC_AUTH_MODE: process.env.NEXT_PUBLIC_AUTH_MODE || process.env.VITE_AUTH_MODE || 'key',
-    NEXT_PUBLIC_BILLING_URL:
-      process.env.NEXT_PUBLIC_BILLING_URL || process.env.VITE_BILLING_URL || '',
   },
 });

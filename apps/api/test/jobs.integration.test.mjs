@@ -98,7 +98,10 @@ describe.skipIf(!process.env.DATABASE_URL || !process.env.REDIS_URL)('PostgreSQL
     expect((await request('GET','/deployments', undefined, null)).statusCode).toBe(401);
     expect((await request('GET','/deployments', undefined, expired)).statusCode).toBe(401);
     expect((await request('GET','/deployments', undefined, limited)).statusCode).toBe(403);
-    expect((await request('GET','/pricing', undefined, null)).json().pricing).toHaveLength(5);
+    const pricing = (await request('GET','/pricing', undefined, null)).json();
+    expect(pricing.marginPercent).toBe(0);
+    expect(pricing.pricing).toHaveLength(5);
+    for (const rate of pricing.pricing) expect(rate.scopeFeePerSecond).toBe('0.000000');
     expect((await request('GET','/pricing', undefined, limited)).statusCode).toBe(403);
     const deployment = { name: 'Flux Test', containerImage: 'example/flux:1' };
     const created = await request('POST','/deployments',deployment);
@@ -128,8 +131,8 @@ describe.skipIf(!process.env.DATABASE_URL || !process.env.REDIS_URL)('PostgreSQL
     const body = { deploymentId: dep.id, input: {width:1024}, priority: 2 };
     const quotes = (await request('POST','/jobs/estimate',{ deploymentId:dep.id, input:body.input })).json();
     expect(quotes.estimates.map(e => e.option)).toEqual(['fastest','balanced','cheapest']);
-    expect((await request('POST','/jobs',{...body,options:{maxCostUsd:0}})).statusCode).toBe(409);
-    const submit = await request('POST','/jobs',body);
+    for (const e of quotes.estimates) expect(e).toMatchObject({ provider: 'local', estimatedCostUsd: 0, scopeFeeUsd: '0.000000' });
+    const submit = await request('POST','/jobs',{...body,options:{maxCostUsd:0}});
     expect(submit.statusCode).toBe(202);
     const job = submit.json();
     expect(job.status).toBe('queued');
@@ -149,7 +152,7 @@ describe.skipIf(!process.env.DATABASE_URL || !process.env.REDIS_URL)('PostgreSQL
     const result = {status:'completed', gpuMs:30000n, output:{ ok:true }, outputUrl:'https://example.com/result'};
     await Promise.all([finishJob(db, orgId, id, result), finishJob(db, orgId, id, result)]);
     const details = (await request('GET','/jobs/'+completed.id)).json();
-    expect(details.cost.totalCostUsd).toBe('0.010417');
+    expect(details.cost).toMatchObject({ cloudCostUsd: '0.008333', scopeFeeUsd: '0.000000', totalCostUsd: '0.008333' });
     expect(details.providerUsed).toBe('aws');
     expect((await request('GET','/jobs/'+completed.id+'/output')).headers.location).toBe(result.outputUrl);
     expect((await request('GET','/jobs?status=completed')).json().data.map(j => j.id)).toEqual([completed.id]);
@@ -166,6 +169,16 @@ describe.skipIf(!process.env.DATABASE_URL || !process.env.REDIS_URL)('PostgreSQL
     expect((await request('GET','/jobs/'+failed.id)).json()).toMatchObject({status:'failed',errorCode:'TIMEOUT'});
     expect((await request('GET','/usage')).json().summary).toMatchObject({failedJobs:1,totalGpuSeconds:32});
     expect((await request('GET','/usage',undefined,outsider)).json().summary.totalJobs).toBe(0);
+  });
+
+  test('local execution records zero cost even when an older worker reports a simulated GPU rate', async () => {
+    const dep = (await request('POST', '/deployments', { name: 'Local cost', containerImage: 'test:1' })).json();
+    const job = (await request('POST', '/jobs', { deploymentId: dep.id, input: {}, options: { maxCostUsd: 0 } })).json();
+    const id = job.id.slice(4);
+    await startJob(db, orgId, id, { gpuType: 'a10g', provider: 'local', region: 'local' });
+    await finishJob(db, orgId, id, { status: 'completed', gpuMs: 45000n, hourlyCents: 100 });
+    const [record] = await db.select().from(usageRecords).where(eq(usageRecords.jobId, id));
+    expect(record).toMatchObject({ gpuSeconds: 45, costUsd: '0.000000', cloudCostUsd: '0.000000', scopeFeeUsd: '0.000000' });
   });
 
   test('a committed submission survives failed Redis publication', async () => {

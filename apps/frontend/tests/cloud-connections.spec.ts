@@ -109,7 +109,7 @@ test('proposed API verifies an account, binds job billing and disconnects', asyn
   await expect(page.getByText('verified', { exact: true })).toBeVisible();
   await page.goto('/deployments/dep_test');
   await page.getByRole('button', { name: 'Run job', exact: true }).click();
-  await page.getByLabel('Billing account').selectOption('conn_a');
+  await page.getByLabel('Cloud account').selectOption('conn_a');
   await expect(page.getByText('Billed to 123456789012 · us-east-1')).toBeVisible();
   await page.getByRole('button', { name: 'Submit job' }).click();
   await expect.poll(() => submitted?.connectionId).toBe('conn_a');

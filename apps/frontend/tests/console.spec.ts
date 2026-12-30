@@ -78,7 +78,7 @@ test('workspace login, deployment lifecycle, job search, analytics and keys', as
   await page.getByRole('dialog').getByRole('button', { name: 'Revoke key' }).click();
   await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0);
   await page.goto('/pricing');
-  await expect(page.getByRole('columnheader', { name: 'Total / second' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Cloud / second' })).toBeVisible();
   await page.goto('/gpus');
   await expect(page.getByRole('columnheader', { name: 'Lowest regional quote' })).toBeVisible();
   await page.getByRole('button', { name: 'Provider status' }).click();

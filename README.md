@@ -4,6 +4,8 @@
 
 SCOPE runs containerized GPU jobs in your own cloud account. Bring a container image, choose a GPU, and submit a job from the dashboard, CLI, or REST API. SCOPE tracks the run, makes its output downloadable, and records GPU time and cost.
 
+**SCOPE is free to use.** You can sign in and run jobs without adding credits or a payment method. Local Docker runs have zero cloud cost. For cloud jobs, your provider bills your account directly. The dashboard and CLI show estimated compute costs at the provider rate.
+
 [GPU marketplace](https://scope.imagica.co.in/gpus) · [Open the dashboard](https://scope.imagica.co.in/) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md)
 
 ## Start developing
@@ -53,7 +55,7 @@ AWS Batch on A10G has been verified with a real GPU job. The other hosted connec
 
 ## Guides
 
-- **Develop a workload** — [CLI commands](apps/cli/README.md) and [local API, worker, and billing reference](docs/local-runtime.md)
+- **Develop a workload** — [CLI commands](apps/cli/README.md) and [local API, worker, and usage reference](docs/local-runtime.md)
 - **Choose capacity** — [GPU marketplace and routing](deploy/marketplace/README.md) and [spot execution and checkpointing](deploy/marketplace/spot.md)
 - **Operate SCOPE** — [AWS Batch infrastructure](deploy/terraform/README.md) and [self-hosted dashboard and API](deploy/hosted/README.md)
 

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import Docker from 'dockerode';
 import { UnrecoverableError, type Job } from 'bullmq';
-import { and, asc, eq, gte } from 'drizzle-orm';
-import { deployments, finishJob, gpuPrices, jobs, type Database } from '@scope/db';
+import { and, eq } from 'drizzle-orm';
+import { deployments, finishJob, jobs, type Database } from '@scope/db';
 import { jobSchema, type JobPayload } from '@scope/shared';
 import type { LocalStorage } from '@scope/storage';
 import { executeDocker, removeExecution } from './executors/docker.js';
@@ -20,22 +20,16 @@ async function claim(db: Database, message: Job<JobPayload>) {
     const [deployment] = await tx.select().from(deployments)
       .where(and(eq(deployments.id, job.deploymentId), eq(deployments.orgId, job.orgId)));
     if (!deployment) throw new Error('Deployment missing');
-    const [rate] = job.executionRateCents !== null && job.gpuTypeUsed
-      ? [{ hourlyCents: job.executionRateCents, gpuType: job.gpuTypeUsed }]
-      : await tx.select().from(gpuPrices).where(and(
-      gte(gpuPrices.vramGb, deployment.minVramGb ?? 0),
-      deployment.gpuType && deployment.gpuType !== 'auto' ? eq(gpuPrices.gpuType, deployment.gpuType) : undefined,
-    )).orderBy(asc(gpuPrices.hourlyCents)).limit(1);
     const gpuCount = job.executionGpuCount ?? deployment.gpuCount;
     const token = randomUUID();
     const maxAttempts = Math.max(1, message.opts.attempts ?? job.maxAttempts);
     const attempt = Math.max(message.attemptsMade + 1, job.startedAt ? job.attempt + 1 : 1);
     const now = new Date();
     await tx.update(jobs).set({ status: 'running', attempt: Math.min(attempt, maxAttempts), maxAttempts,
-      executionToken: token, executionRateCents: rate?.hourlyCents, executionGpuCount: gpuCount, attemptStartedAt: now, startedAt: job.startedAt ?? now,
-      error: null, errorCode: null, providerUsed: 'local', regionUsed: 'local', gpuTypeUsed: rate?.gpuType ?? 'unpriced',
+      executionToken: token, executionRateCents: 0, executionGpuCount: gpuCount, attemptStartedAt: now, startedAt: job.startedAt ?? now,
+      error: null, errorCode: null, providerUsed: 'local', regionUsed: 'local', gpuTypeUsed: 'CPU',
     }).where(eq(jobs.id, jobId));
-    return { job, deployment, token, attempt, maxAttempts, rate, gpuCount, now };
+    return { job, deployment, token, attempt, maxAttempts, gpuCount, now };
   });
 }
 
@@ -50,7 +44,7 @@ export function dockerProcessor(db: Database, docker: Docker, storage: LocalStor
   return async (message: Job<JobPayload>) => {
     const work = await claim(db, message);
     if (!work) return;
-    const { job, deployment, attempt, maxAttempts, token, rate } = work;
+    const { job, deployment, attempt, maxAttempts, token } = work;
     const key = objectKey(job.orgId, job.id, token);
     let archive: { size: number; checksum: string };
     try {
@@ -59,14 +53,13 @@ export function dockerProcessor(db: Database, docker: Docker, storage: LocalStor
         await storage.delete(objectKey(job.orgId, job.id, job.executionToken));
       }
       if (attempt > maxAttempts) throw new Error('Interrupted execution exhausted the retry limit');
-      if (!rate) throw new Error('No seeded price satisfies the deployment GPU requirements');
       archive = await executeDocker(docker, { jobId: job.id, token, attempt, input: job.input,
         image: deployment.containerImage, env: deployment.envVars ?? {}, timeoutSeconds: deployment.timeoutSeconds }, stream => storage.putStream(key, stream));
     } catch (error) {
       const reason = (error instanceof Error ? error.message : 'Execution failed').replaceAll('\0', '').slice(-2400);
       const gpuMs = elapsed(work);
       if (attempt >= maxAttempts) {
-        await finishJob(db, job.orgId, job.id, { status: 'failed', executionToken: token, gpuMs, hourlyCents: rate?.hourlyCents ?? 0,
+        await finishJob(db, job.orgId, job.id, { status: 'failed', executionToken: token, gpuMs,
           error: reason, errorCode: 'EXECUTION_FAILED', notify: true });
         throw new UnrecoverableError('Execution failed permanently');
       }
@@ -78,7 +71,7 @@ export function dockerProcessor(db: Database, docker: Docker, storage: LocalStor
     const { size, checksum } = archive;
     const outputUrl = new URL('/v1/jobs/job_' + job.id + '/output', apiBase).href;
     const result = await finishJob(db, job.orgId, job.id, {
-      status: 'completed', executionToken: token, gpuMs: elapsed(work), hourlyCents: rate!.hourlyCents,
+      status: 'completed', executionToken: token, gpuMs: elapsed(work),
       output: { format: 'tar', sizeBytes: size, sha256: checksum }, outputUrl,
       archive: { key, size, checksum }, notify: true,
     });
@@ -96,10 +89,9 @@ export async function repairFailed(db: Database, docker: Docker, message: Job<Jo
     if (job.executionToken) await removeExecution(docker, job.executionToken);
     if (job.status !== 'running') {
       await tx.update(jobs).set({ status: 'running', startedAt: job.startedAt ?? new Date(),
-        providerUsed: 'local', regionUsed: 'local', gpuTypeUsed: job.gpuTypeUsed ?? 'unpriced' }).where(eq(jobs.id, job.id));
+        providerUsed: 'local', regionUsed: 'local', gpuTypeUsed: 'CPU' }).where(eq(jobs.id, job.id));
     }
-    const [rate] = job.gpuTypeUsed ? await tx.select().from(gpuPrices).where(eq(gpuPrices.gpuType, job.gpuTypeUsed)) : [];
-    await finishJob(tx, job.orgId, job.id, { status: 'failed', gpuMs: job.gpuMs ?? 0n, hourlyCents: job.executionRateCents ?? rate?.hourlyCents ?? 0,
+    await finishJob(tx, job.orgId, job.id, { status: 'failed', gpuMs: job.gpuMs ?? 0n,
       error: job.error ?? message.failedReason ?? 'Worker interrupted', errorCode: 'EXECUTION_FAILED', notify: true });
   });
 }

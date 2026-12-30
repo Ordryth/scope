@@ -66,7 +66,7 @@ export function FindPage({ signedIn }: { signedIn: boolean }) {
           aria-label="Search dashboard pages"
           autoFocus
           value={text}
-          placeholder="Search jobs, keys, billing…"
+          placeholder="Search jobs, keys, usage…"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && rows.length) go(rows[0][1]);

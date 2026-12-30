@@ -1,6 +1,6 @@
 import { asc } from 'drizzle-orm';
 import type { AwsProvider } from './aws-provider.js';
-import { calculateCost, calculateCostMicros, marginPercent } from '@scope/core';
+import { calculateCostMicros, marginPercent } from '@scope/core';
 import { gpuPrices, type Database, type deployments } from '@scope/db';
 import { ApiError } from '@scope/shared';
 
@@ -27,36 +27,22 @@ function dimension(value: unknown, fallback: number) {
 }
 
 /** Estimate compute time using the deployment constraints and workload dimensions. */
-export async function estimate(db: Pick<Database, 'select'>, d: typeof deployments.$inferSelect, input: Record<string, unknown>, allowSpot = true, aws?: AwsProvider, selectedPool?: AwsProvider['config']['pools'][number]) {
-  const scale = dimension(input.width, 1024) * dimension(input.height, 1024) / 1024 ** 2 * dimension(input.steps, 30) / 30;
-  if (aws) {
-    const p = selectedPool ?? aws.selectPool(d);
-    const seconds = Math.max(1, referenceSeconds[p.gpu] === undefined ? d.timeoutSeconds : Math.ceil(referenceSeconds[p.gpu]! * scale));
-    if (seconds > d.timeoutSeconds) throw new ApiError('CONFLICT', 'Estimated runtime exceeds deployment timeout');
-    const cost = calculateCostMicros(BigInt(seconds * d.gpuCount) * 1000n, p.hourlyMicros);
+export function estimate(d: typeof deployments.$inferSelect, input: Record<string, unknown>, aws?: AwsProvider, selectedPool?: AwsProvider['config']['pools'][number]) {
+  if (!aws) {
     return { recommendation: 'balanced', estimates: ['fastest','balanced','cheapest'].map(option => ({
-      option, provider: 'aws', region: aws.config.region, gpuType: p.gpu, isSpot: !!p.spot,
-      estimatedSeconds: seconds, estimatedCostUsd: Number(cost.totalCostUsd), cloudCostUsd: cost.cloudCostUsd,
-      scopeFeeUsd: cost.scopeFeeUsd, coldStartSeconds: 120, confidence: referenceSeconds[p.gpu] === undefined ? 0 : 0.7,
+      option, provider: 'local', region: 'local', gpuType: 'CPU', isSpot: false, estimatedSeconds: d.timeoutSeconds,
+      basis: 'deployment timeout', estimatedCostUsd: 0, cloudCostUsd: '0.000000', scopeFeeUsd: '0.000000',
+      coldStartSeconds: 0, confidence: 0,
     })) };
   }
-  const rows = await db.select().from(gpuPrices);
-  const candidates = rows.filter(p => referenceSeconds[p.gpuType] && (!d.gpuType || d.gpuType === 'auto' || d.gpuType === p.gpuType)
-    && p.vramGb >= (d.minVramGb ?? 0)).map(p => ({
-      price: p, seconds: Math.max(1, Math.ceil(referenceSeconds[p.gpuType]! * scale)),
-    })).filter(c => c.seconds <= d.timeoutSeconds);
-  if (!candidates.length) throw new ApiError('CONFLICT', 'No priced GPU satisfies the deployment constraints');
-  candidates.sort((a,b) => a.seconds - b.seconds);
-  const fastest = candidates[0]!;
-  const cheapest = [...candidates].sort((a,b) => a.price.hourlyCents * a.seconds - b.price.hourlyCents * b.seconds)[0]!;
-  const balanced = candidates.find(c => c.price.gpuType === 'a100-40gb') ?? cheapest;
-  const choice = (option: string, c: typeof fastest, spot = false) => {
-    const cost = calculateCost(BigInt(c.seconds) * BigInt(d.gpuCount) * 1000n,
-      spot ? Math.round(c.price.hourlyCents * 0.6) : c.price.hourlyCents);
-    return { option, provider: 'aws', region: 'us-east-1', gpuType: c.price.gpuType, isSpot: spot,
-      estimatedSeconds: c.seconds, estimatedCostUsd: Number(cost.totalCostUsd),
-      cloudCostUsd: cost.cloudCostUsd, scopeFeeUsd: cost.scopeFeeUsd,
-      coldStartSeconds: d.minWorkers > 0 ? 0 : spot ? 60 : 45, confidence: spot ? 0.6 : 0.7 };
-  };
-  return { estimates: [choice('fastest', fastest), choice('balanced', balanced), choice('cheapest', cheapest, allowSpot)], recommendation: 'balanced' };
+  const scale = dimension(input.width, 1024) * dimension(input.height, 1024) / 1024 ** 2 * dimension(input.steps, 30) / 30;
+  const p = selectedPool ?? aws.selectPool(d);
+  const seconds = Math.max(1, referenceSeconds[p.gpu] === undefined ? d.timeoutSeconds : Math.ceil(referenceSeconds[p.gpu]! * scale));
+  if (seconds > d.timeoutSeconds) throw new ApiError('CONFLICT', 'Estimated runtime exceeds deployment timeout');
+  const cost = calculateCostMicros(BigInt(seconds * d.gpuCount) * 1000n, p.hourlyMicros);
+  return { recommendation: 'balanced', estimates: ['fastest','balanced','cheapest'].map(option => ({
+    option, provider: 'aws', region: aws.config.region, gpuType: p.gpu, isSpot: !!p.spot,
+    estimatedSeconds: seconds, estimatedCostUsd: Number(cost.totalCostUsd), cloudCostUsd: cost.cloudCostUsd,
+    scopeFeeUsd: cost.scopeFeeUsd, coldStartSeconds: 120, confidence: referenceSeconds[p.gpu] === undefined ? 0 : 0.7,
+  })) };
 }

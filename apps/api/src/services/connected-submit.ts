@@ -6,6 +6,7 @@ import { batchRuns, cloudConnections, deployments, jobPlans, jobs, spotAttempts,
 import { ApiError, jobOptions, submitRequest } from '@scope/shared';
 import { AwsProvider } from './aws-provider.js';
 import { estimate } from './pricing.service.js';
+import { recordedCloudCost } from './usage.service.js';
 import { approvedImage, connection, awsCredentials, executorConfig, quotaCheck } from './connections.js';
 import { runnerQuote, submitRunner } from './runner-jobs.js';
 import { connectedSpotPrices } from './aws-spot.js';
@@ -102,7 +103,7 @@ export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, m
       .positive()
       .parse(process.env.SCOPE_WORKSPACE_ACTIVE_JOBS ?? 2);
     const [totals] = await tx.execute(sql`select count(*)::int as active,coalesce(sum(reserved_usd),0) +
-        (select coalesce(sum(cost_usd),0) from usage_records where org_id=${orgId}
+        (select coalesce(sum(${recordedCloudCost}),0) from usage_records where org_id=${orgId}
         and recorded_at >= date_trunc('month',now() at time zone 'UTC') at time zone 'UTC') as spent
         from jobs where org_id=${orgId} and status in ('pending','queued','running','interrupted')`);
     if (Number(totals?.active) >= maxJobs)
@@ -137,7 +138,7 @@ export async function estimateConnected(
     awsCredentials(c),
   );
   try {
-    const quote = await estimate(db, d, input, !!p.spot, aws, p);
+    const quote = estimate(d, input, aws, p);
     const { reserve, attempts } = executionBudget(d, selected, o);
     if (o.maxCostUsd !== undefined && Number(reserve) > o.maxCostUsd)
       throw new ApiError('CONFLICT', 'Maximum projected execution charges exceed the job budget');

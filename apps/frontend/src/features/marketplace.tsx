@@ -33,7 +33,6 @@ import {
   type GpuDetail,
   type Offer,
 } from '../lib/api';
-import { brand } from '../lib/brand';
 import { CloudSettingsLink } from './cloud-connections';
 import { Badge, Empty, Head, Modal, Panel, State } from '../components/ui';
 const provider = (p: string) => (
@@ -494,11 +493,11 @@ export function Pricing() {
     <>
       <Head
         title="Pricing"
-        sub="Choose a GPU and a runtime in seconds to compare estimated spot and on-demand compute costs. Regional quotes are in US dollars per GPU-hour."
+        sub="SCOPE is free. Compare GPU costs in your own cloud account using regional spot and on-demand rates."
         actions={refresh(q)}
       />
       <State q={q}>
-        {({ offers: rows, pricing, billingIncrement, marginPercent }) => {
+        {({ offers: rows, pricing }) => {
           const types = [...new Set(rows.map((r) => r.type))].sort(),
             selected = gpu || types[0];
           return (
@@ -571,25 +570,21 @@ export function Pricing() {
                   </table>
                 </div>
                 <p className="footnote inset">
-                  One GPU at the lowest current regional rate for each purchase model. Excludes
-                  platform fees, storage, and network charges.
+                  Estimates use the lowest current regional rate for one GPU. Your provider may also charge for storage and networking.
                 </p>
               </Panel>
-              <Panel title="SCOPE billing rates">
+              <Panel title="GPU compute rates">
                 {pricing?.length ? (
                   <div className="table-scroll">
                     <table>
                       <caption>
-                        USD per GPU, billed by the {billingIncrement} with a {marginPercent}%
-                        platform markup
+                        Estimated provider cost in US dollars per GPU
                       </caption>
                       <thead>
                         <tr>
                           <th>GPU</th>
                           <th>Cloud / second</th>
-                          <th>Fee / second</th>
-                          <th>Total / second</th>
-                          <th>Total / minute</th>
+                          <th>Cloud / hour</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -597,16 +592,14 @@ export function Pricing() {
                           <tr key={r.gpuType}>
                             <td>{r.displayName}</td>
                             <td>{dollars(r.cloudRatePerSecond)}</td>
-                            <td>{dollars(r.scopeFeePerSecond)}</td>
-                            <td>{dollars(r.scopeRatePerSecond)}</td>
-                            <td>{dollars(r.scopeRatePerMinute)}</td>
+                            <td>{dollars(r.cloudRatePerHour)}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 ) : (
-                  <Empty>No billing rates published.</Empty>
+                  <Empty>No GPU rates published.</Empty>
                 )}
               </Panel>
               <Panel title="Regional price list">
@@ -781,19 +774,6 @@ export function Preferences({ me }: { me?: Identity }) {
             </div>
           )}
         </State>
-      </Panel>
-      <Panel title="Billing">
-        <div className="inset">
-          {brand.billingUrl ? (
-            <a className="link" href={brand.billingUrl}>
-              Open billing portal <ArrowUpRight size={14} />
-            </a>
-          ) : (
-            <Link className="link" href="/usage">
-              View metered usage and costs <ArrowUpRight size={14} />
-            </Link>
-          )}
-        </div>
       </Panel>
       <Modal
         open={create || (runner && q.isSuccess)}

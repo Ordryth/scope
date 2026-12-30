@@ -12,8 +12,6 @@ type Estimate = {
   isSpot: boolean;
   eligible?: boolean;
   price?: number;
-  cloudCostUsd?: string;
-  scopeFeeUsd?: string;
   instanceType?: string;
   option?: string;
   interruptionRate?: number | null;
@@ -83,7 +81,7 @@ export function RunPreview({
     <div className="run-preview">
       {settings.controls}
       {!settings.valid ? null : bound && !connectionId ? (
-        <small>Account-specific estimate unavailable. Submitting can incur cloud charges.</small>
+        <small>Select a verified cloud connection to estimate this job.</small>
       ) : input !== stableInput || quote.isFetching ? (
         <small role="status">Requesting estimate…</small>
       ) : quote.isError ? (
@@ -99,7 +97,7 @@ export function RunPreview({
           <strong>Estimated placement</strong>
           {rows.map((r, i) => (
             <p key={i}>
-              {labels[r.provider] || r.provider} · {r.region} · {r.isSpot ? 'Spot' : 'On-demand'} ·{' '}
+              {r.provider === 'local' ? 'Local Docker' : [labels[r.provider] || r.provider, r.region, r.isSpot ? 'Spot' : 'On-demand'].join(' · ')} ·{' '}
               {r.basis ? 'Up to ' : ''}
               {dollars(r.estimatedCostUsd)} for {r.basis ? 'a timeout of ' : 'about '}
               {r.estimatedSeconds}s
@@ -111,7 +109,7 @@ export function RunPreview({
             </p>
           ))}
           {typeof rec === 'object' && rec?.reason && <small>{rec.reason}</small>}
-          <small>SCOPE estimate. Final placement and provider charges can vary.</small>
+          <small>{rows.every(r => r.provider === 'local') ? 'This job runs on your machine.' : 'SCOPE is free. Your cloud provider bills your connected account for its resources.'}</small>
         </div>
       ) : (
         <small>No eligible quote is available for this input and purchase option.</small>
@@ -130,9 +128,7 @@ export function RunPreview({
                     <th>GPU</th>
                     <th>Option</th>
                     <th>Runtime</th>
-                    <th>Cloud</th>
-                    <th>Fee</th>
-                    <th>Total</th>
+                    <th>Estimated compute cost</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -147,7 +143,7 @@ export function RunPreview({
                       <td>
                         {[
                           r.option,
-                          r.isSpot ? 'Spot' : 'On-demand',
+                          r.provider === 'local' ? 'Local' : r.isSpot ? 'Spot' : 'On-demand',
                           r.eligible === false && 'Ineligible',
                         ]
                           .filter(Boolean)
@@ -157,8 +153,6 @@ export function RunPreview({
                         {r.basis ? 'Up to ' : ''}
                         {r.estimatedSeconds}s
                       </td>
-                      <td>{dollars(r.cloudCostUsd)}</td>
-                      <td>{dollars(r.scopeFeeUsd)}</td>
                       <td>{dollars(r.estimatedCostUsd)}</td>
                     </tr>
                   ))}

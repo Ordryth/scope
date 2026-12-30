@@ -19,13 +19,13 @@ Submit `{"deploymentId":"dep_<uuid>","input":{},"priority":10}` to `POST /v1/job
 
 For submissions that may be retried, send an `Idempotency-Key` header with a unique ID (1–128 letters, digits or `._:-`). Repeating the same parameters and key in the same organization returns the existing job ID, including after completion. Changing the parameters with that key returns HTTP 409. Choose a fresh key to start another job. The dashboard manages these IDs and the CLI exposes `scope run --request-id`.
 
-## Queue and billing
+## Queue and usage
 
 Submissions commit a job and a queue synchronization record together. The API publishes to the BullMQ queue `scope:jobs:execute` using the public job ID for deduplication. Redis outages leave accepted jobs pending until reconciliation. Healthy submissions reach queued status. The local worker consumes queued jobs whenever its process is running. Cancellation commits the state change and schedules message removal.
 
-Estimates are planning assumptions based on image dimensions, steps, GPU type, VRAM, GPU count and deployment timeout. The spot estimate assumes a 40% discount. Provider, region, startup time and confidence are illustrative. A supplied budget is checked against the selected estimate. The local worker uses the requested GPU class for simulated pricing; the configured AWS path uses homogeneous GPU queues and their published On-Demand rates.
+Local Docker estimates show zero cloud cost and use the deployment timeout as an upper bound on runtime. Connected cloud estimates use the selected pool’s rates and GPU count. User and workspace spending limits apply to estimated provider costs.
 
-The database lifecycle API accepts actual aggregate GPU milliseconds, rounds up to whole seconds and commits the terminal job and usage record in one transaction. Charges use the hourly cloud rate plus 25%, rounded once to six decimal places. The fee is the difference between total and cloud cost. Repeated completion preserves the recorded charge. Usage dates are inclusive UTC calendar dates, defaulting to the current month through today. Usage totals count metered jobs by recording date.
+The database lifecycle API rounds aggregate GPU milliseconds up to whole seconds and saves the terminal job and its usage in one transaction. SCOPE is free. New cloud cost records use the provider rate rounded to six decimal places in USD. Earlier records retain their original breakdowns. Repeated completion preserves the recorded usage. Usage dates are inclusive UTC calendar dates, defaulting to the current month through today.
 
 ## Local Docker worker
 
@@ -49,9 +49,9 @@ Write files under `/output`. After a zero exit, the worker saves that directory,
 
 Jobs run one at a time per process, with an anonymous output volume, no network, dropped Linux capabilities, and limits of two CPUs, 1 GiB memory and 256 processes. Archives stream to disk and back to the client. The deployment timeout applies to each attempt. Use trusted images on a dedicated local development daemon.
 
-A nonzero exit stores a bounded diagnostic from container logs. New jobs get one initial execution and three retries with 5, 10 and 20 seconds of backoff. Older queued messages retain their original retry policy. Jobs are queued between attempts and become permanently failed on exhaustion. Start and completion timestamps cover the entire lifecycle. Simulated billing uses observed active attempt time multiplied by the deployment's GPU count, excluding retry delays. The first priced attempt fixes the simulated rate and card count for subsequent retries. For `auto`, pricing uses the lowest-priced seeded GPU satisfying minimum VRAM. These charges are local usage records.
+A nonzero exit stores a bounded diagnostic from container logs. New jobs get one initial execution and three retries with 5, 10 and 20 seconds of backoff. Older queued messages retain their original retry policy. Jobs are queued between attempts and become permanently failed on exhaustion. Start and completion timestamps cover the entire lifecycle. For compatibility, local usage reports active attempt time multiplied by the deployment’s configured GPU count. The CPU worker records zero cost for these simulated GPU-seconds.
 
-Heartbeats are published immediately and every 30 seconds under `scope:workers:<id>:heartbeat` in Redis, with a 90-second TTL. SIGINT and SIGTERM drain the active job. Logs include worker, job and attempt identifiers. Terminal webhooks use the public job ID as the `Idempotency-Key`. Delivery runs independently of billing and retries transient failures up to eight deliveries; exhausted entries remain in `webhook_outbox`. Public HTTP(S) endpoints are supported. For a local receiver, set `WORKER_LOCAL_WEBHOOK_ORIGIN` to its exact loopback origin.
+Heartbeats are published immediately and every 30 seconds under `scope:workers:<id>:heartbeat` in Redis, with a 90-second TTL. SIGINT and SIGTERM drain the active job. Logs include worker, job and attempt identifiers. Terminal webhooks use the public job ID as the `Idempotency-Key`. Delivery runs independently of usage recording and retries transient failures up to eight deliveries; exhausted entries remain in `webhook_outbox`. Public HTTP(S) endpoints are supported. For a local receiver, set `WORKER_LOCAL_WEBHOOK_ORIGIN` to its exact loopback origin.
 
 Run `pnpm --filter @scope/worker test:docker` to exercise separate API and worker processes against disposable PostgreSQL, Redis and workload containers. It checks output download, retries, usage records, webhook delivery, heartbeats and shutdown during execution.
 

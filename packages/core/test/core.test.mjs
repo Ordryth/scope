@@ -14,13 +14,13 @@ test('all state pairs obey the lifecycle and timestamps', () => {
   expect(jobStates.filter(isTerminalStatus)).toEqual(['completed','failed','cancelled']);
 });
 
-test('billing rounds duration up and the total once at microdollar precision', () => {
+test('provider costs round duration up and preserve microdollar precision with zero platform fee', () => {
   expect(calculateCost(30000n, 100)).toEqual({
-    gpuSeconds: 30, gpuMinutes: 0.5, ratePerSecond: '0.000347',
-    cloudCostUsd: '0.008333', scopeFeeUsd: '0.002084', totalCostUsd: '0.010417',
+    gpuSeconds: 30, gpuMinutes: 0.5, ratePerSecond: '0.000278',
+    cloudCostUsd: '0.008333', scopeFeeUsd: '0.000000', totalCostUsd: '0.008333',
   });
   expect(calculateCost(1001n, 800).gpuSeconds).toBe(2);
-  expect(calculateCost(3600000n, 450).totalCostUsd).toBe('5.625000');
+  expect(calculateCost(3600000n, 450).totalCostUsd).toBe('4.500000');
   expect(calculateCost(0n, 70).totalCostUsd).toBe('0.000000');
   expect(() => calculateCost(-1n, 100)).toThrow();
 });

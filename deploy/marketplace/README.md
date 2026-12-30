@@ -28,7 +28,7 @@ Spot recovery, model integration and batch scheduling are documented in [Spot jo
 
 ## Prices and placement
 
-`GET /v1/gpus`, `/v1/gpus/:type`, `/v1/providers` and the `offers` array in `/v1/pricing` expose the latest snapshots. GPU query parameters are `provider`, `maxPrice` and `vram`. Prices are USD per GPU-hour before the SCOPE fee. Details include full on-demand node price, card count, region, source, observation time and freshness. Unknown inventory means capacity is determined at scheduling time. Global CoreWeave tariffs carry no regional stock claim.
+`GET /v1/gpus`, `/v1/gpus/:type`, `/v1/providers` and the `offers` array in `/v1/pricing` expose the latest snapshots. GPU query parameters are `provider`, `maxPrice` and `vram`. Prices are provider rates in USD per GPU-hour. SCOPE is free. Details include full on-demand node price, card count, region, source, observation time and freshness. Unknown inventory means capacity is determined at scheduling time. Global CoreWeave tariffs carry no regional stock claim.
 
 The API refreshes at startup and every two minutes. Successful refreshes atomically replace the feed's snapshot. An upstream outage preserves its timestamp. Routing excludes unavailable inventory and quotes older than 15 minutes. AWS uses Linux shared-tenancy prices and the highest current Linux Spot quote across zones. Azure uses Linux consumption meters. Lambda reports actual regional stock. GCP combines hourly CPU, RAM and accelerator SKUs and omits ambiguous combinations.
 
@@ -48,7 +48,7 @@ Submission and estimation accept the same options.
 }
 ```
 
-The hourly cap covers **all requested GPUs**. Whole-node executors require an exact card-count match. AWS Batch supports sharing a node. Balanced routing gives equal weight to normalized price and projected time to result. Fastest prefers confirmed capacity, then projected time. Cheapest minimizes hourly price. Spot requires a spot tariff and pool. Runtime estimates scale a reference workload by width, height and steps. Job details show the locked cloud rate, per-second cost with the 25% SCOPE fee, and savings percentages against comparable quotes. A missing baseline yields `null`. A negative value indicates a premium. Disk, network, provisioning and negotiated discounts can affect the provider invoice.
+The hourly cap covers **all requested GPUs**. Whole-node executors require an exact card-count match. AWS Batch supports sharing a node. Balanced routing gives equal weight to normalized price and projected time to result. Fastest prefers confirmed capacity, then projected time. Cheapest minimizes hourly price. Spot requires a spot tariff and pool. Runtime estimates scale a reference workload by width, height and steps. Job details show the locked cloud rate, estimated compute cost at the provider rate, and savings percentages against comparable quotes. A missing baseline yields `null`. A negative value indicates a premium. Disk, network, provisioning and negotiated discounts can affect the provider invoice.
 
 Scheduler inventory is observed every two minutes independently of prices. The API checks AWS Batch queues and ECS GPU resources, Azure Batch pools and idle nodes, GCP zonal machine/accelerator offerings, and matching CoreWeave nodes and GPU reservations. These probes need read access to their respective resources. A fresh tariff can have unknown stock. Lambda supplies its inventory directly with its instance-type response.
 

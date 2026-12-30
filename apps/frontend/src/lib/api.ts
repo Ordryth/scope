@@ -269,15 +269,11 @@ export function useHardware() {
 export function usePricing() {
   return useApi<{
     offers: Offer[];
-    marginPercent: number;
-    billingIncrement: string;
     pricing: {
       gpuType: string;
       displayName: string;
+      cloudRatePerHour: string;
       cloudRatePerSecond: string;
-      scopeFeePerSecond: string;
-      scopeRatePerSecond: string;
-      scopeRatePerMinute: string;
     }[];
   }>('/pricing', 120000);
 }
