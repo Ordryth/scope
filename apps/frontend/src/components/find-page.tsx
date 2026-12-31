@@ -20,6 +20,7 @@ const destinations = [
   ['Run your first GPU job', '/setup/first-job', 'cuda example AWS A10G'],
   ['Cloud setup guides', '/setup/cloud', 'runner download troubleshooting aws gcp azure coreweave lambda'],
   ['Connect the CLI', '/setup/cli', 'install download terminal laptop login whoami runner key'],
+  ['Connect Claude or ChatGPT', '/setup/mcp', 'assistant MCP browser desktop plugins'],
   ['Settings', '/settings', 'organization notification preferences'],
 ];
 export function FindPage({ signedIn }: { signedIn: boolean }) {
@@ -44,7 +45,7 @@ export function FindPage({ signedIn }: { signedIn: boolean }) {
   const pages = signedIn
     ? destinations
     : [
-        ...destinations.filter(([, path]) => ['/gpus', '/pricing', '/setup/cli', '/setup/cloud'].includes(path)),
+        ...destinations.filter(([, path]) => ['/gpus', '/pricing', '/setup/cli', '/setup/cloud', '/setup/mcp'].includes(path)),
         ['Sign in to workspace', '/login', 'account login'],
       ];
   const rows = pages.filter(([name, , keywords]) =>

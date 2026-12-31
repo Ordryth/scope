@@ -24,6 +24,7 @@ export default function Home({ signedIn }: { signedIn: boolean }) {
           {signedIn ? 'Open workspace' : 'Sign in to workspace'}
         </Link>
         <Link className="button" href="/setup/cli">Install the CLI</Link>
+        <Link className="button" href="/setup/mcp">Connect Claude or ChatGPT</Link>
       </div>
     </section>
   );
