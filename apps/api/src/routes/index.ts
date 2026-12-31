@@ -9,6 +9,8 @@ import { authorize } from '../middleware/auth.js';
 import type { createJobQueue } from '@scope/queue';
 import { registerDeployments } from './deployments.js';
 import { registerConnections } from './connections.js';
+import { registerGpuPreferences } from './gpu-preferences.js';
+import { registerGpuRouting } from './gpu-routing.js';
 import { registerIdentity } from './identity.js';
 import { registerJobs } from './jobs.js';
 import { registerPricing } from './pricing.js';
@@ -50,5 +52,7 @@ export async function registerRoutes(app: FastifyInstance, services: Services) {
   registerJobs(app, services.db, services.queue, services.aws, services.market);
   registerPricing(app, services.db, services.aws, services.market);
   registerUsage(app, services.db);
+  registerGpuPreferences(app, services.db);
+  registerGpuRouting(app, services.db);
   registerDashboard(app, services.db);
 }
