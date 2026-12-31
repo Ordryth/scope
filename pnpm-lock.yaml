@@ -117,6 +117,9 @@ importers:
       '@scope/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@scope/desktop':
+        specifier: workspace:*
+        version: link:../../packages/desktop
       '@scope/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -314,6 +317,12 @@ importers:
       drizzle-kit:
         specifier: ^0.31.8
         version: 0.31.11
+
+  packages/desktop:
+    dependencies:
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
 
   packages/queue:
     dependencies:

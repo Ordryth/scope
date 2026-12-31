@@ -31,6 +31,7 @@
     "@fastify/rate-limit": "11.3.1",
     "@google-cloud/storage": "7",
     "@scope/mcp": "workspace:*",
+    "@scope/desktop": "workspace:*",
     "jose": "6.3.1",
     "@scope/core": "workspace:*",
     "@scope/db": "workspace:*",
