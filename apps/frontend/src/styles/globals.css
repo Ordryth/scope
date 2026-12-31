@@ -1019,6 +1019,12 @@ tbody tr:hover {
 .cli-job-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
 .cli-job-fields label { display: grid; gap: 5px; }
 .cli-job-fields input { width: 100%; }
+.desktop-form, .desktop-pair { padding: 18px; }
+.desktop-form select { max-width: 100%; }
+.desktop-viewer { display: block; width: 100%; height: 80vh; border: 0; }
+.desktop-pair summary { cursor: pointer; font-weight: 600; }
+.desktop-list { padding: 0 18px; list-style: none; }
+.desktop-list li { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .65rem 0; }
 
 .market-page { min-width: 0; }
 .market-intro {

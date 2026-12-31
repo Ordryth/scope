@@ -6,6 +6,7 @@ import { Modal } from './ui';
 const destinations = [
   ['Overview', '/overview', 'workspace dashboard'],
   ['Jobs', '/jobs', 'logs status cancel result download history'],
+  ['GPU desktops','/desktop','interactive workstation Linux remote VNC Blender Jupyter'],
   ['Deployments', '/deployments', 'run model container'],
   ['Create deployment', '/deployments?create=1', 'new image docker'],
   ['GPU marketplace', '/gpus', 'availability hardware compare'],
