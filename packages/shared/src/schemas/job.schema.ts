@@ -1,8 +1,10 @@
 import { z } from 'zod';
-import { cloudProvider, httpUrl, mode, money, resourceId, status, timestamp } from './common.schema.js';
+import { cloudProvider, gpuType, httpUrl, mode, money, resourceId, status, timestamp } from './common.schema.js';
 
 
 export const jobOptions = z.object({
+  command: z.array(z.string().max(2048)).min(1).max(64).optional(),
+  gpuType: gpuType.exclude(['auto']).optional(),
   mode: mode.default('balanced'), allowSpot: z.boolean().default(true),
   spotOnly:z.boolean().default(false), onDemandFallback:z.boolean().default(true),
   maxInterruptions:z.number().int().min(1).max(100).default(3),
@@ -11,6 +13,7 @@ export const jobOptions = z.object({
   allowedProviders: z.array(cloudProvider).nonempty().optional(),
   allowedRegions: z.array(z.string().min(1).max(100)).nonempty().optional(),
   maxPricePerHour: z.number().finite().nonnegative().optional(),
+  maxDailyCostUsd: z.number().finite().positive().optional(),
   maxCostUsd: z.number().finite().nonnegative().optional(),
   maxWaitSeconds: z.number().int().nonnegative().max(86400).optional(),
 }).strict().superRefine((o,ctx)=>{

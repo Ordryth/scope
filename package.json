@@ -9,6 +9,7 @@
     "node": ">=20.19.0"
   },
   "scripts": {
+    "mcp:setup": "node apps/mcp/scripts/setup.mjs",
     "build": "turbo run build && pnpm run package:runner",
     "package:runner": "node apps/api/scripts/package-runner.mjs",
     "dev": "turbo run dev",

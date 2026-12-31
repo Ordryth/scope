@@ -55,18 +55,30 @@ resource "aws_security_group" "hosted" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 }
+variable "chatgpt_callback_url" {
+  type    = string
+  default = null
+}
+
+variable "browser_mcp" {
+  type    = bool
+  default = false
+}
+
 module "hosted" {
-  source             = "../terraform/modules/hosted"
-  name               = "scope-hosted"
-  vpc                = var.vpc
-  subnets            = var.private_subnets
-  api_sg             = aws_security_group.hosted.id
-  region             = var.region
-  images             = var.images
-  alerts             = var.alerts_topic
-  dashboard_domain   = var.dashboard_domain
-  dashboard_alias    = var.dashboard_alias
-  gcp_billing_secret = var.gcp_billing_secret
+  browser_mcp          = var.browser_mcp
+  chatgpt_callback_url = var.chatgpt_callback_url
+  source               = "../terraform/modules/hosted"
+  name                 = "scope-hosted"
+  vpc                  = var.vpc
+  subnets              = var.private_subnets
+  api_sg               = aws_security_group.hosted.id
+  region               = var.region
+  images               = var.images
+  alerts               = var.alerts_topic
+  dashboard_domain     = var.dashboard_domain
+  dashboard_alias      = var.dashboard_alias
+  gcp_billing_secret   = var.gcp_billing_secret
 }
 output "dashboard_url" { value = module.hosted.url }
 output "dashboard_dns_target" { value = module.hosted.dashboard_dns_target }

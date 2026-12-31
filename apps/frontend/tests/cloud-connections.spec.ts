@@ -121,7 +121,7 @@ test('proposed API verifies an account, binds job billing and disconnects', asyn
 
 for (const [provider, name, region] of [
   ['gcp','Google Cloud','us-central1'], ['azure','Microsoft Azure','eastus'],
-  ['coreweave','CoreWeave','US-EAST-04'], ['lambda','Lambda','us-west-1'],
+  ['coreweave','CoreWeave','US-EAST-04'], ['lambda','Lambda','us-west-1'], ['runpod','RunPod','US-KS-2'],
 ]) {
   test('downloads the pairing and pool configuration for ' + name, async ({page}) => {
     await session(page);

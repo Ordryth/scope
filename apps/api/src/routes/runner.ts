@@ -9,7 +9,7 @@ import { runnerProfile } from '../services/runner-jobs.js';
 import { runSpec } from '../market/launcher.js';
 
 const progress = z.object({status:z.enum(['queued','running','completed','failed','cancelled']),
-  gpuMs:z.string().regex(/^\d{1,18}$/).default('0'), error:z.string().max(1000).optional()}).strict();
+  logs:z.string().max(65536).optional(), gpuMs:z.string().regex(/^\d{1,18}$/).default('0'), error:z.string().max(1000).optional()}).strict();
 const signed = z.string().url().max(16384).refine(raw => {
   const u=new URL(raw);
   return u.protocol==='https:' && !u.username && !u.password && !u.port &&
@@ -61,6 +61,7 @@ export function registerRunnerProtocol(app:FastifyInstance,db:Database) {
         return;
       }
       if(['completed','failed','cancelled'].includes(j.status))return;
+      if (result.logs) await tx.update(runnerTasks).set({logTail:result.logs}).where(eq(runnerTasks.jobId,j.id));
       const now=new Date();
       if(result.status==='queued'||result.status==='running'){
         if(j.status==='running' && result.status==='queued')return;

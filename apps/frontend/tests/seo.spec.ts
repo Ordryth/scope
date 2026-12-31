@@ -50,7 +50,7 @@ test('sitemap lists real public pages and private, missing and unavailable pages
   const sitemap = await request.get('/sitemap.xml');
   expect(sitemap.headers()['content-type']).toContain('application/xml');
   const entries = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
-  expect(entries.sort()).toEqual(['/', '/gpus', '/gpus/l4', '/pricing', '/setup/cli', '/setup/cloud'].map(path => origin + path));
+  expect(entries.sort()).toEqual(['/', '/gpus', '/gpus/l4', '/pricing', '/setup/cli', '/setup/cloud', '/setup/mcp'].map(path => origin + path));
   for (const [path, status] of [['/login', 200], ['/jobs/private', 200], ['/missing', 404], ['/gpus/missing', 404], ['/gpus/offline', 503]] as const) {
     expect((await page.goto(path))?.status()).toBe(status);
     await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);

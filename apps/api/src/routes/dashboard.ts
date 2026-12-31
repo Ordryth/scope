@@ -8,7 +8,7 @@ import { authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 
 const range = z.object({start:z.string().date(), end:z.string().date()}).strict().refine(v=>v.start<=v.end, 'Start must precede end');
-const readScopes = ['jobs:read','deployments:read','usage:read','pricing:read'];
+const readScopes = ['jobs:read','deployments:read','usage:read','pricing:read','desktop:read'];
 export function registerDashboard(app:FastifyInstance, db:Database) {
   app.get('/usage/analytics',{onRequest:authorize(db,'usage:read')},async r=>{
     const {start,end}=validate(range,r.query);
@@ -36,7 +36,7 @@ export function registerDashboard(app:FastifyInstance, db:Database) {
     if(r.apiKeyId && !parent) throw new ApiError('UNAUTHORIZED','Key was revoked');
     const key=(r.headers.authorization?.startsWith('Bearer sk_test_')?'sk_test_':'sk_live_')+randomBytes(32).toString('base64url');
     await db.insert(apiKeys).values({name,orgId:r.orgId,userId:r.userId,keyHash:createHash('sha256').update(key).digest('hex'),keyPrefix:key.slice(0,10),
-      scopes:access==='read'?readScopes:[...readScopes,'jobs:write','deployments:write'],expiresAt:parent?.expiresAt});
+      scopes:access==='read'?readScopes:[...readScopes,'jobs:write','deployments:write','desktop:write'],expiresAt:parent?.expiresAt});
     return reply.code(201).header('Cache-Control','no-store').send({key});
   });
   app.delete('/keys/:id',admin,async(r,reply)=>{

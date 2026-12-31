@@ -1,0 +1,2 @@
+deploy/desktop/image/*.sh text eol=lf
+deploy/desktop/image/art-studio text eol=lf

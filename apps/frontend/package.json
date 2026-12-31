@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "assets": "node scripts/package-cli.mjs && node scripts/package-notices.mjs",
+    "assets": "node scripts/package-cli.mjs && node ../mcp/scripts/package.mjs --dashboard && node scripts/package-notices.mjs",
     "dev": "pnpm run assets && node scripts/dev.mjs",
     "build": "pnpm run assets && next build",
     "preview": "next start -p 5173",

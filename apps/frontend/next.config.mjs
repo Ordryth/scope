@@ -20,6 +20,7 @@ export default (phase) => ({
     return [{ source: '/start', destination: '/', permanent: true }];
   },
   async headers() {
+    const desktopFrames = (process.env.NEXT_PUBLIC_DESKTOP_FRAME_ORIGINS || '').split(',').map(s=>s.trim()).filter(Boolean).map(publicSiteOrigin);
     const api = process.env.NEXT_PUBLIC_API_URL || process.env.VITE_API_URL;
     const directApi = api && (process.env.NEXT_PUBLIC_AUTH_MODE || process.env.VITE_AUTH_MODE) !== 'session'
       ? new URL(api).origin : '';
@@ -37,6 +38,7 @@ export default (phase) => ({
             value: [
               "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data:", "font-src 'self'", ["connect-src 'self'", directApi].filter(Boolean).join(' '),
+              ["frame-src 'self'", ...desktopFrames].join(' '),
               "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'",
             ].join('; '),
           }] : []),

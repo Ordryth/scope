@@ -7,6 +7,7 @@ import { client, Api, type Identity, type Job } from './api.js';
 import { apiOrigin, originFor, readConfig, repositoryFor, repositoryPattern, saveConfig } from './config.js';
 import { initProject, project } from './project.js';
 import { deploy } from './deploy.js';
+import { registerDesktop } from './desktop.js';
 import { clean, input, logs, monthRange, run } from './jobs.js';
 
 const cli = new Command('scope')
@@ -130,7 +131,7 @@ deployments
     console.log('Deleted ' + clean(d.name));
   });
 cli
-  .command('run <deployment>')
+  .command('run [deployment]')
   .description('Submit a job')
   .option('--connection <id>', 'Run on a verified workspace connection')
   .addOption(new Option('--input <json>', 'Input JSON object').conflicts('file'))
@@ -147,7 +148,11 @@ cli
   .option('--request-id <id>', 'Reuse a submission ID to retry a run without launching another job')
   .option('--max-price <usd>', 'Maximum cloud USD/hour for all requested GPUs', amount)
   .option('--wait', 'Wait and display result and cost')
-  .action(run);
+  .action(async (name, options) => {
+    if (name !== undefined) return run(name, options);
+    const current = await project();
+    return run(current.name, { ...options, connection: options.connection ?? current.connection });
+  });
 cli.command('connections').description('List workspace provider connections').action(async () => {
   const api=await client();
   const result=await api.request<{connections:{id:string;provider:string;name:string;region:string;status:string}[]}>('/cloud-connections');
@@ -203,18 +208,19 @@ cli
   .option('--follow', 'Follow until the job finishes')
   .action(logs);
 cli
-  .command('estimate <deployment>')
+  .command('estimate [deployment]')
   .description('Estimate job runtime and cost')
   .option('--connection <id>', 'Quote using a verified workspace connection')
   .option('--input <json>')
   .option('--file <path>')
   .action(async (name, options) => {
     const payload = await input(options);
+      const current = name === undefined ? await project() : undefined;
     const api = await client();
-    const d = await api.resolve(name);
+      const d = await api.resolve(name ?? current!.name);
     console.log(
       JSON.stringify(
-        await api.request('/jobs/estimate', 'POST', { deploymentId: d.id, input: payload, connectionId:options.connection }),
+          await api.request('/jobs/estimate', 'POST', { deploymentId: d.id, input: payload, connectionId: options.connection ?? current?.connection }),
         null,
         2,
       ),
@@ -285,6 +291,7 @@ config
     await saveConfig(conf);
     console.log('Saved ' + key);
   });
+registerDesktop(cli);
 if (process.argv.length === 2) cli.help();
 cli.parseAsync().catch((error) => {
   if (error?.name === 'ExitPromptError') {

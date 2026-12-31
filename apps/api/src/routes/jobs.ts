@@ -44,7 +44,8 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
   app.post('/jobs/estimate', read, async r => {
     const body = validate(estimateRequest, r.body);
     const d = await findDeployment(db,r.orgId,body.deploymentId);
-    if (body.connectionId) return estimateConnected(db,r.orgId,body.connectionId,d,body.input,body.options);
+    if (body.connectionId) return estimateConnected(db,r.orgId,body.connectionId,{ ...d, gpuType: body.options.gpuType ?? d.gpuType },body.input,body.options);
+    if (body.options.command || body.options.gpuType) throw new ApiError('BAD_REQUEST', 'Select a connection to override the GPU type');
     const [org] = await db.select({ required: organizations.requiresConnection })
       .from(organizations).where(eq(organizations.id, r.orgId));
     if (org?.required) throw new ApiError('CONFLICT', 'Select a verified provider connection to estimate this job');
@@ -99,19 +100,23 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
   app.get('/jobs/:id/logs', read, async r => {
     const job = await service.get(r.orgId, validate(params, r.params).id);
     if(job.providerUsed!=='aws' && job.placement){
+      const [capture] = job.connectionId
+        ? await db.select({logs:runnerTasks.logTail}).from(runnerTasks).where(eq(runnerTasks.jobId,uuidPart(job.id)))
+        : await db.select({logs:cloudRuns.logTail}).from(cloudRuns).where(eq(cloudRuns.jobId,uuidPart(job.id)));
       const events=(await history(job.id)).flatMap(a=>[
         ...(a.resumedFrom?['Attempt '+a.attempt+' scheduled to resume from checkpoint '+a.resumedFrom]:[]),
         ...(a.outcome==='interrupted'?['Spot interrupted on '+a.provider+'/'+a.region+'. '+a.reason]:[])]);
-      const q=validate(z.object({page:z.literal('1').optional(),attempt:z.coerce.number().optional(),token:z.coerce.number().int().nonnegative().default(0),until:z.coerce.number().optional()}).strict(),r.query);
+      const q=validate(z.object({tail:z.coerce.number().int().min(1).max(1000).optional(),page:z.literal('1').optional(),attempt:z.coerce.number().optional(),token:z.coerce.number().int().nonnegative().default(0),until:z.coerce.number().optional()}).strict(),r.query);
+      if (capture?.logs) events.push(...capture.logs.trimEnd().split(/\r?\n/));
       return q.page ? {messages:events.slice(q.token),token:String(events.length),attempt:0,caughtUp:true,terminal:['completed','failed','cancelled'].includes(job.status)} :
-        {jobId:job.id,logs:events.join('\n')};
+        {jobId:job.id,logs:(q.tail ? events.slice(-q.tail) : events).join('\n')};
     }
     if (job.providerUsed !== 'aws' || (!aws && !job.connectionId)) throw new ApiError('NOT_FOUND', 'AWS logs unavailable');
     const [run] = await db.select({ id: batchRuns.batchId }).from(batchRuns).where(eq(batchRuns.jobId, uuidPart(job.id)));
     const region=await jobProvider(db,job,aws);if(!region)throw new ApiError('CONFLICT','AWS execution region offline');
     try {
       const detail = run?.id ? await region.status(run.id) : undefined;
-      const options = validate(z.object({ page: z.literal('1').optional(), attempt: z.coerce.number().int().nonnegative().default(0),
+      const options = validate(z.object({ tail:z.coerce.number().int().min(1).max(1000).optional(), page: z.literal('1').optional(), attempt: z.coerce.number().int().nonnegative().default(0),
         token: z.string().max(8192).optional(), until: z.coerce.number().int().positive().optional() }).strict(), r.query);
       if (options.page) {
         const streams = [...new Set([...(detail?.attempts ?? []).map(a => a.container?.logStreamName),
@@ -124,7 +129,7 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
           caughtUp: drained && !advance, terminal: ['completed','cancelled','failed'].includes(job.status) };
       }
       const stream = detail?.container?.logStreamName;
-      return { jobId: job.id, logs: stream ? await region.logs(stream) : '' };
+      return { jobId: job.id, logs: stream ? await region.logs(stream,options.tail) : '' };
     } finally {if(job.connectionId)region.close();}
   });
   if (aws || process.env.SCOPE_TRUSTED_PRINCIPAL) app.post('/jobs/:id/batch-completion', async (r, reply) => {

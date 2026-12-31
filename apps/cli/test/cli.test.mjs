@@ -21,6 +21,7 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
   const approvals = [];
   let deployment;
   let submission, requestId;
+  let desktopRequest;
   const requests = [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -34,6 +35,16 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
     };
     if (req.headers.authorization !== 'Bearer fixture-key')
       return send({ error: { message: 'Invalid key' } }, 401);
+    if (url.pathname === '/v1/desktop/start' && req.method === 'POST') {
+      desktopRequest = body;
+      return send({ id: 'desktop-one', status: 'pending', hourlyUsd: 1.1 }, 202);
+    }
+    if (url.pathname === '/v1/desktop/sessions')
+      return send([{ id: 'desktop-one', status: 'running', provider: 'aws', gpuType: 'A10G', estimatedTotalCost: 0.01 }]);
+    if (url.pathname === '/v1/desktop/sessions/desktop-one/connect' && req.method === 'POST')
+      return send({connectUrl:'https://desktop.example.org/connect#private-fixture'});
+    if (url.pathname === '/v1/desktop/sessions/desktop-one/stop' && req.method === 'POST')
+      return send({ id: 'desktop-one', status: 'stopping' });
     if (url.pathname === '/v1/cloud-connections')
       return send({ connections: [{ id: 'runner', status: 'verified', name: 'Training' }] });
     if (url.pathname === '/v1/cloud-connections/runner/image-approval') {
@@ -108,6 +119,11 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
   await cli(['config', 'set', 'apiUrl', origin]);
   await cli(['login'], 'fixture-key\n');
   assert.match(await cli(['whoami']), /Test org/);
+  assert.match(await cli(['desktop','start','-c','runner','-g','A10G','--hours','1','--no-open']), /desktop-one/);
+  assert.deepEqual(desktopRequest, {connectionId:'runner',gpuType:'A10G',templateId:'base',maxHours:1,autoStopAfterMinutes:60});
+  assert.match(await cli(['desktop','status']), /desktop-one.*running/);
+  assert.match(await cli(['desktop','connect','--no-open']), /desktop\.example\.org\/connect/);
+  assert.match(await cli(['desktop','stop']), /stopping/);
   assert.doesNotMatch(await cli(['config', 'list']), /fixture-key/);
   await assert.rejects(cli(['login'], 'invalid\n'), /Invalid key/);
   assert.match(await cli(['whoami']), /Organization API key/);

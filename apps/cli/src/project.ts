@@ -18,6 +18,7 @@ export const projectSchema = z
       .max(255)
       .regex(/[a-zA-Z0-9]/),
     gpu: gpu.default('auto'),
+    connection: z.string().trim().min(1).optional(),
     gpuCount: gpuCount.optional(),
     container: z.object({ dockerfile: z.string().min(1) }).strict(),
     timeout: z.number().int().min(1).max(86400).default(300),

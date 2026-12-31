@@ -1,6 +1,10 @@
 export const siteOrigin = process.env.NEXT_PUBLIC_SITE_URL;
 
 export const publicPages = {
+  '/setup/mcp': {
+    title: 'Connect Claude and ChatGPT to SCOPE',
+    description: 'Set up SCOPE GPU tools in Claude Desktop and connect your browser assistant to your workspace.',
+  },
   '/': {
     title: 'SCOPE | Open-source GPU orchestration',
     description: 'Compare cloud GPU prices and run containerized jobs in your own cloud account. Use the SCOPE dashboard, CLI, or API to track execution, output, and cost.',

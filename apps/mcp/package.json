@@ -1,0 +1,25 @@
+{
+  "name": "@scope/mcp",
+  "version": "0.1.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "scope-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test",
+    "package": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@scope/cli": "workspace:*",
+    "zod": "4.6.6",
+    "@inquirer/password": "4.0.18"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

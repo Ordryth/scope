@@ -1,6 +1,6 @@
 import type { Provider } from '../lib/connections';
 
-export const guideOrder = ['aws', 'gcp', 'azure', 'coreweave', 'lambda'] as const satisfies readonly Provider[];
+export const guideOrder = ['aws', 'gcp', 'azure', 'coreweave', 'lambda', 'runpod'] as const satisfies readonly Provider[];
 export type PairedProvider = Exclude<Provider, 'aws'>;
 
 type Step = { title: string; text: string; code: string };
@@ -123,6 +123,14 @@ export function providerCommands(windows: boolean): Record<PairedProvider, Guide
       config: 'Set pool.context, pool.namespace (scope), pool.nodeSelector, pool.bucket and pool.s3Region. Supply a trusted uploaderImage with sh, tar and curl and an imagePullSecret if needed. Use the actual GPU type and whole-node card count. The sample pool has eight H100s.',
       gpu: 'h100', cards: 8,
       troubleshoot: 'Check Kubernetes scheduling events, selector labels, image pull access and free GPUs. CoreWeave can bill for provisioned nodes while idle. Adjust the underlying node pool according to your capacity agreement.',
+    },
+    runpod: {
+      prerequisites:'A RunPod account with pod and catalog API access, an image with Python 3, and an S3 output bucket.',
+      docs:['RunPod API','https://docs.runpod.io/api-reference-v2/overview'],
+      steps:[{title:'Set the API key on your runner',text:'Use a private terminal on the runner host.',
+        code:privateInput(windows,'RUNPOD_API_KEY','RunPod API key')},s3],
+      config:'Choose a Secure Cloud data center and GPU ID. Set pool.modelCommand to the model executable and arguments, the S3 bucket and region, and the approved image digest. Set hourlyMicros to your maximum USD per GPU-hour multiplied by one million.',
+      gpu:'a100-80gb',cards:1,troubleshoot:'Check Secure Cloud capacity and the current rate for this data center. Keep the runner online to collect outputs and release pods.',
     },
     lambda: {
       prerequisites: 'Use a Lambda Cloud account with on-demand GPU access, OpenSSH and AWS CLI v2. Create a Lambda Cloud API key in your Lambda account. Bash examples also use curl and jq. SCOPE launches an instance when you submit a job.',

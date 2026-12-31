@@ -1,6 +1,6 @@
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { gpuOffers, poolInventory, spotSamples, type Database } from '@scope/db';
-import { awsPrices, azurePrices, coreweavePrices, gcpPrices, lambdaPrices, lambdaPublicPrices, type Offer } from './feeds.js';
+import { awsPrices, azurePrices, coreweavePrices, runpodPrices, gcpPrices, lambdaPrices, lambdaPublicPrices, type Offer } from './feeds.js';
 import { awsInstance, type Market } from './config.js';
 import { refreshInventory } from './inventory.js';
 
@@ -48,6 +48,7 @@ export async function refreshCatalog(
     ].map((region) => refresh('azure', () => azurePrices(region), region)),
     refreshInventory(db, market, report),
     refresh('coreweave', () => coreweavePrices(cw)),
+    process.env.RUNPOD_API_KEY && refresh('runpod',runpodPrices),
     refresh('lambda', () => process.env.LAMBDA_API_KEY ? lambdaPrices(market.pools) : lambdaPublicPrices()),
     (gcp.length || process.env.SCOPE_GCP_BILLING_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS) &&
       refresh('gcp', () => gcpPrices(gcp, market.gcpRegions)),

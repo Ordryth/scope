@@ -38,6 +38,21 @@
 !deploy/marketplace/spot.md
 !deploy/provider-runner/
 !deploy/provider-runner/RUNNER.md
+!deploy/desktop/
+!deploy/desktop/README.md
+!deploy/desktop/gateway.example.json
+!deploy/desktop/coreweave.yaml
+!deploy/desktop/gateway/
+!deploy/desktop/gateway/*.py
+!deploy/desktop/gateway/connect.html
+!deploy/desktop/gateway/viewer.js
+!deploy/desktop/image/
+!deploy/desktop/image/Dockerfile
+!deploy/desktop/image/Dockerfile.dockerignore
+!deploy/desktop/image/install-art.sh
+!deploy/desktop/image/art-studio
+!deploy/desktop/image/session.sh
+!deploy/desktop/image/bridge.py
 
 !apps/cli/
 !apps/cli/package.json
@@ -65,3 +80,9 @@
 !deploy/terraform/modules/*/
 !deploy/terraform/modules/*/*.tf
 !deploy/terraform/modules/batch/launcher.mime
+
+!apps/mcp/
+!apps/mcp/package.json
+!apps/mcp/tsconfig.json
+!apps/mcp/src/
+!apps/mcp/src/**

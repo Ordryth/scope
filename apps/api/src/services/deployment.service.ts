@@ -63,6 +63,8 @@ export function deploymentService(db: Database) {
         const where = and(eq(deployments.orgId, orgId), eq(deployments.id, uuidPart(id)), ne(deployments.status, 'deleted'));
         const [current] = await tx.select().from(deployments).where(where).for('update');
         if (!current) throw new ApiError('NOT_FOUND', 'Deployment not found');
+        if (current.slug.startsWith('gpu-job:') && body.status !== 'deleted')
+          throw new ApiError('CONFLICT','This image run has a fixed specification. Prepare a new image run to change it.');
         if (current.slug.startsWith(examplePrefix) && body.status !== 'deleted')
           throw new ApiError('CONFLICT', 'The CUDA example is read-only. Create a deployment to use your own image.');
         const merged = { ...current, ...body };

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { cloudRuns, createDatabase, deployments, jobs, organizations } from '@scope/db';
 import { remotePool } from './market/config.js';
 import { artifactUrl } from './market/artifacts.js';
+import { podRate } from './market/runpod.js';
 import { azurePoolCapacity } from './market/executors.js';
 import { coreweaveCapacity, gcpCapacity } from './market/inventory.js';
 import { lambdaHeaders, lambdaApi, json } from './market/feeds.js';
@@ -37,6 +38,12 @@ async function post(path:string,body:unknown) {
   return response.status===204?null:response.json();
 }
 async function checkProvider() {
+  if(pool.provider==='runpod') {
+    const rate = await podRate(pool);
+    if (rate === undefined || Math.round(rate * 1e6) > config.hourlyMicros) return false;
+    profile.hourlyMicros = Math.round(rate * 1e6);
+    return true;
+  }
   if(pool.provider==='gcp') return (await gcpCapacity(pool))!=='unavailable';
   if(pool.provider==='azure') return (await azurePoolCapacity(pool))!=='unavailable';
   if(pool.provider==='coreweave') return (await coreweaveCapacity(pool))!=='unavailable';
@@ -79,7 +86,7 @@ async function sync(task:z.infer<typeof taskSchema>){
     if(task.state==='completed')throw Error('Restore the runner database to renew this output link');
     if(task.cancel){await post(path,{status:'cancelled'});return;}
     if(!config.trustedImages.includes(s.image) || s.gpu!==pool.gpu || s.cards!==pool.cards ||
-      task.profile.instanceType!==pool.instanceType || task.profile.hourlyMicros!==profile.hourlyMicros){
+      task.profile.instanceType!==pool.instanceType || task.profile.hourlyMicros<profile.hourlyMicros){
       await post(path,{status:'failed',error:'Job does not match current runner settings'});return;
     }
     await db.transaction(async tx=>{
@@ -88,7 +95,7 @@ async function sync(task:z.infer<typeof taskSchema>){
         gpuCount:s.cards,timeoutSeconds:s.timeout}).onConflictDoNothing();
       await tx.insert(jobs).values({id:s.id,orgId:s.org,deploymentId:s.id,status:'queued',queuedAt:new Date(),executionGpuCount:s.cards,
         providerUsed:pool.provider,gpuTypeUsed:pool.gpu,regionUsed:pool.region,placement:{provider:pool.provider,region:pool.region,gpu:pool.gpu,
-        spot:false,instanceType:pool.instanceType,pricePerHour:profile.hourlyMicros*s.cards/1e6,quotedAt:new Date().toISOString(),vsAws:null,vsBestAlternative:null}}).onConflictDoNothing();
+        spot:false,instanceType:pool.instanceType,pricePerHour:task.profile.hourlyMicros*s.cards/1e6,quotedAt:new Date().toISOString(),vsAws:null,vsBestAlternative:null}}).onConflictDoNothing();
       await tx.insert(cloudRuns).values({jobId:s.id,poolId:pair.connectionId,spec:{pool,model:s}}).onConflictDoNothing();
     });
     return;
@@ -101,7 +108,9 @@ async function sync(task:z.infer<typeof taskSchema>){
   }
   if(task.cancel && (j.status==='queued'||j.status==='running'))
     await db.update(cloudRuns).set({cancelRequested:true,nextPollAt:new Date()}).where(eq(cloudRuns.jobId,s.id));
-  await post(path,{status:j.status,gpuMs:String(j.gpuMs??0),...(j.error?{error:j.error.slice(0,1000)}:{})});
+  const [capture]=['completed','failed','cancelled'].includes(j.status)
+    ? await db.select({logs:cloudRuns.logTail}).from(cloudRuns).where(eq(cloudRuns.jobId,j.id)) : [];
+  await post(path,{status:j.status,logs:capture?.logs ?? undefined,gpuMs:String(j.gpuMs??0),...(j.error?{error:j.error.slice(0,1000)}:{})});
 }
 console.info('Polling SCOPE for',pair.provider,'jobs in',pair.region);
 let stopped=false,lastCheck=0,ready=false;

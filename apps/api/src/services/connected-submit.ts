@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { calculateCostMicros } from '@scope/core';
-import { batchRuns, cloudConnections, deployments, jobPlans, jobs, spotAttempts, type Database } from '@scope/db';
+import { organizations, batchRuns, cloudConnections, deployments, jobPlans, jobs, spotAttempts, type Database } from '@scope/db';
 import { ApiError, jobOptions, submitRequest } from '@scope/shared';
 import { AwsProvider } from './aws-provider.js';
 import { estimate } from './pricing.service.js';
@@ -92,7 +92,28 @@ function executionBudget(d: Deployment, { p }: Pool, o: Options) {
     reserve: (attemptCost(d, p.hourlyMicros) * attempts + (fallback ? attemptCost(d, p.demandMicros) : 0)).toFixed(6),
   };
 }
-export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, maxCostUsd?: number) {
+export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, maxCostUsd?: number, maxDailyCostUsd?: number) {
+    const [org] = await tx.select({preferences:organizations.gpuPreferences}).from(organizations)
+      .where(eq(organizations.id,orgId)).for('update');
+    const limits = org?.preferences ?? {};
+    // Desktops and jobs draw on the same workspace concurrency and spending limits.
+    const desktopSpend = (period: 'day'|'month') => sql`(select coalesce(sum(hourly_usd *
+      greatest(0,extract(epoch from (coalesce(stopped_at,greatest(expires_at,now())) -
+        greatest(coalesce(started_at,case when stopped_at is null then created_at else stopped_at end),
+          date_trunc(${period},now() at time zone 'UTC') at time zone 'UTC'))))/3600),0)
+      from desktop_sessions where org_id=${orgId} and (stopped_at is null or stopped_at >=
+        date_trunc(${period},now() at time zone 'UTC') at time zone 'UTC'))`;
+    if (typeof limits.budget_limit_per_job === 'number' && Number(reserve) > limits.budget_limit_per_job)
+      throw new ApiError('CONFLICT','Projected charge exceeds the workspace per-job GPU budget.');
+    const daily = Math.min(maxDailyCostUsd ?? Infinity, Number(limits.budget_limit_daily ?? Infinity));
+    if (Number.isFinite(daily)) {
+      const [day] = await tx.execute(sql`select
+        (select coalesce(sum(reserved_usd),0) from jobs where org_id=${orgId} and status in ('pending','queued','running','interrupted')) +
+        (select coalesce(sum(${recordedCloudCost}),0) from usage_records where org_id=${orgId}
+          and recorded_at >= date_trunc('day',now() at time zone 'UTC') at time zone 'UTC') + ${desktopSpend('day')} as committed`);
+      if (Number(day?.committed) + Number(reserve) > daily)
+        throw new ApiError('CONFLICT','Daily GPU budget would be exceeded including active job reservations.');
+    }
     const cap = z.coerce
       .number()
       .positive()
@@ -102,7 +123,8 @@ export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, m
       .int()
       .positive()
       .parse(process.env.SCOPE_WORKSPACE_ACTIVE_JOBS ?? 2);
-    const [totals] = await tx.execute(sql`select count(*)::int as active,coalesce(sum(reserved_usd),0) +
+    const [totals] = await tx.execute(sql`select count(*)::int + (select count(*) from desktop_sessions where org_id=${orgId}
+        and stopped_at is null) as active,coalesce(sum(reserved_usd),0) + ${desktopSpend('month')} +
         (select coalesce(sum(${recordedCloudCost}),0) from usage_records where org_id=${orgId}
         and recorded_at >= date_trunc('month',now() at time zone 'UTC') at time zone 'UTC') as spent
         from jobs where org_id=${orgId} and status in ('pending','queued','running','interrupted')`);
@@ -174,7 +196,7 @@ export async function submitConnected(
   try {
     const selected = await selectConnectedPool(config, c, d, o);
     const { attempts, reserve } = executionBudget(d, selected, o);
-    await reserveWorkspace(tx, orgId, reserve, o.maxCostUsd);
+    await reserveWorkspace(tx, orgId, reserve, o.maxCostUsd, o.maxDailyCostUsd);
     const [j] = await tx.insert(jobs).values({
       orgId, deploymentId: d.id, connectionId: c.id, connectionConfig: config, reservedUsd: reserve,
       input: body.input, priority: body.priority, options: o, executionMode: o.mode,
@@ -201,7 +223,7 @@ async function dispatchConnected(tx: Tx, aws: AwsProvider, { p, instance }: Pool
       region: aws.config.region, gpu: p.gpu, spot: !!p.spot, store, hourlyMicros: p.hourlyMicros,
       demandMicros: p.demandMicros, resumedFrom: resume?.key });
   }
-  const run = aws.prepare(j.id, d, j.input as Record<string, unknown>, j.priority, p, checkpoint, ordinal);
+  const run = aws.prepare(j.id, d, j.input as Record<string, unknown>, j.priority, p, checkpoint, ordinal, options.command);
   // Each recovery dispatch has its own durable Step Functions execution and billing segment.
   run.request.RetryStrategy = { Attempts: checkpoint ? 1 : 3 };
   if (ordinal > 1) await tx.delete(batchRuns).where(eq(batchRuns.jobId, j.id));

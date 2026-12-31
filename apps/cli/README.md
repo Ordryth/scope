@@ -32,6 +32,17 @@ scope logs job_<id> --follow
 
 Use the deployment name printed by `scope deploy`. On Windows PowerShell 5.1, `scope run my-model --file input.json --wait` avoids native command-line JSON quoting issues. Input files must contain a JSON object, e.g. `{"prompt":"hello"}`.
 
+### Run from your project folder
+
+After signing in and deploying your image, run `scope connections`. Copy your verified connection’s ID into the top-level `connection` field of `scope.yaml`. The project’s `name` identifies the deployment. From that folder you can now estimate and run without copying IDs each time:
+
+```sh
+scope estimate
+scope run --wait
+```
+
+For a job with input, add `--file input.json` to both commands. Use `--connection` to override the project setting for a single command. Passing a deployment name explicitly works from any directory and ignores project defaults.
+
 `scope init` uses the current folder name and writes:
 
 ```yaml
@@ -70,6 +81,8 @@ For Google Cloud, Azure, CoreWeave or Lambda, use `--repository` with an image p
 Spot requests require platform support. The current AWS dev provider returns an error when requested; retry without `--spot` to use On-Demand explicitly.
 
 ## Credentials and automation
+
+For an interactive Linux workspace, run `scope desktop offers` and choose a connection. For example, `scope desktop start --connection CONNECTION_ID --gpu A10G --template base --hours 1` opens the browser when the display is ready. Use `scope desktop status` to find the session again and `scope desktop stop SESSION_ID` to release it. [Desktop setup and file export](../../deploy/desktop/README.md)
 
 Login masks interactive input, validates the key and saves it in `~/.scope/config.json`. The file is created with owner-only permissions on POSIX. Windows uses the profile directory's ACLs. A saved key is scoped to its API origin. Config output omits credentials. For CI, use `SCOPE_API_URL` and `SCOPE_API_KEY`, or provide the key on standard input to `scope login`. Logout clears saved credentials; environment variables belong to the calling shell.
 

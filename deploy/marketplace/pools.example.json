@@ -77,6 +77,24 @@
       "sshKey": "YOUR_KEY",
       "bucket": "YOUR_S3_BUCKET",
       "s3Region": "us-west-1"
+    },
+    {
+      "id": "runpod-a100",
+      "provider": "runpod",
+      "region": "US-KS-2",
+      "instanceType": "NVIDIA A100 80GB PCIe",
+      "gpu": "a100-80gb",
+      "cards": 1,
+      "coldStartSeconds": 120,
+      "registries": [
+        "docker.io"
+      ],
+      "modelCommand": [
+        "python3",
+        "/model.py"
+      ],
+      "bucket": "YOUR_S3_BUCKET",
+      "s3Region": "us-east-1"
     }
   ]
 }

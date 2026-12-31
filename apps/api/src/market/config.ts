@@ -89,6 +89,13 @@ export const remotePool = z.discriminatedUnion('provider', [
     s3Region: name,
   }),
   base.extend({
+    provider: z.literal('runpod'),
+    s3Region: name,
+    modelCommand: z.array(name).nonempty(),
+    diskGb: z.number().int().min(1).max(1024).default(20),
+    spot: z.literal(false).default(false),
+  }),
+  base.extend({
     provider: z.literal('lambda'),
     sshKey: name,
     image: name.optional(),

@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import rateLimit, { normalizeIP } from '@fastify/rate-limit';
-import { isIP } from 'node:net';
+import { registerRequestLimits } from '../middleware/request-limits.js';
 import type { Redis } from 'ioredis';
 import type { AwsProvider } from '../services/aws-provider.js';
 import { organizations, users, type Database } from '@scope/db';
@@ -9,29 +8,21 @@ import { authorize } from '../middleware/auth.js';
 import type { createJobQueue } from '@scope/queue';
 import { registerDeployments } from './deployments.js';
 import { registerConnections } from './connections.js';
+import { registerGpuPreferences } from './gpu-preferences.js';
+import { registerGpuRouting } from './gpu-routing.js';
 import { registerIdentity } from './identity.js';
 import { registerJobs } from './jobs.js';
 import { registerPricing } from './pricing.js';
 import { registerUsage } from './usage.js';
 import { registerDashboard } from './dashboard.js';
+import { registerDesktop } from './desktop/index.js';
 import type { Market } from '../market/config.js';
 
 export interface Services { db: Database; queue: ReturnType<typeof createJobQueue>; rateLimitRedis?: Redis; aws?: AwsProvider; market?: Market }
 
 /** Register versioned endpoints under the caller's Fastify prefix. */
 export async function registerRoutes(app: FastifyInstance, services: Services) {
-  const trustGateway = process.env.SCOPE_TRUST_GATEWAY_CLIENT_IP === 'true';
-  await app.register(rateLimit, {
-    global: false,
-    redis: services.rateLimitRedis,
-    nameSpace: 'scope:http-rate:',
-    timeWindow: '1 minute',
-    keyGenerator(request) {
-      // Only enable this in the private stack where API Gateway overwrites the header.
-      const client = trustGateway && request.headers['x-scope-client-ip'];
-      return normalizeIP(typeof client === 'string' && isIP(client) ? client : request.ip, 64);
-    },
-  });
+  await registerRequestLimits(app, services.rateLimitRedis);
   app.decorateRequest('orgId', '');
   app.decorateRequest('apiKeyId', '');
   app.decorateRequest('apiKeyName', '');
@@ -50,5 +41,8 @@ export async function registerRoutes(app: FastifyInstance, services: Services) {
   registerJobs(app, services.db, services.queue, services.aws, services.market);
   registerPricing(app, services.db, services.aws, services.market);
   registerUsage(app, services.db);
+  registerGpuPreferences(app, services.db);
+  registerGpuRouting(app, services.db);
   registerDashboard(app, services.db);
+  registerDesktop(app, services.db);
 }

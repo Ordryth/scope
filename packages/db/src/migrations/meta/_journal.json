@@ -113,6 +113,20 @@
       "when": 1798647637604,
       "tag": "0015_local_seed_enrollments",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798650000000,
+      "tag": "0016_gpu_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798716744376,
+      "tag": "0017_remote_desktop",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ export const organizations = pgTable('organizations', {
   id: id(),
   name: varchar('name', { length: 255 }).notNull(),
   plan: varchar('plan', { length: 50, enum: ['free', 'pro', 'enterprise'] }).default('free').notNull(),
+  gpuPreferences: jsonb('gpu_preferences').$type<Record<string, unknown>>(),
   requiresConnection: boolean('requires_connection').default(false).notNull(),
   credits: integer('credits').default(0).notNull(),
   createdAt: time('created_at').defaultNow().notNull(),
@@ -71,6 +72,32 @@ export const cloudConnections = pgTable('cloud_connections', {
   region: text('region').notNull(), account: text('account').notNull(),
   status: text('status').default('pending').notNull(), testedAt: time('tested_at'), removedAt: time('removed_at'),
 }, t => [unique('connections_tenant_id').on(t.orgId,t.id)]);
+
+export const desktopTemplates = pgTable('desktop_templates', {
+  id: text('id').primaryKey(), name: text('name').notNull(), description: text('description').notNull(),
+  apps: text('apps').array().notNull(), minVramGb: integer('min_vram_gb').notNull(), minDiskGb: integer('min_disk_gb').notNull(),
+});
+export const desktopGateways = pgTable('desktop_gateways', {
+  connectionId: uuid('connection_id').primaryKey().references(() => cloudConnections.id),
+  origin: text('origin').notNull(), tokenDigest: text('token_digest').notNull(), runnerId: uuid('runner_id'),
+  offers: jsonb('offers'), seenAt: time('seen_at'),
+});
+export const desktopSessions = pgTable('desktop_sessions', {
+  id: id(), orgId: orgId(), userId: uuid('user_id').notNull(), connectionId: uuid('connection_id').notNull(),
+  templateId: text('template_id').notNull().references(() => desktopTemplates.id),
+  provider: text('provider').notNull(), region: text('region').notNull(), instanceType: text('instance_type').notNull(),
+  gpuType: text('gpu_type').notNull(), cards: integer('cards').notNull(), hourlyUsd: decimal('hourly_usd', {precision:12,scale:6}).notNull(),
+  status: text('status').notNull().default('pending'), error: text('error'), idleMinutes: integer('idle_minutes').notNull(),
+  createdAt: time('created_at').defaultNow().notNull(), expiresAt: time('expires_at').notNull(),
+  startedAt: time('started_at'), stoppedAt: time('stopped_at'), lastActivityAt: time('last_activity_at'),
+  ticketDigest: text('ticket_digest'), ticketExpiresAt: time('ticket_expires_at'),
+}, t => [
+  foreignKey({name:'desktop_session_connection_fk',columns:[t.orgId,t.connectionId],foreignColumns:[cloudConnections.orgId,cloudConnections.id]}),
+  foreignKey({columns:[t.orgId,t.userId],foreignColumns:[users.orgId,users.id]}),
+  uniqueIndex('desktop_active_user').on(t.orgId,t.userId).where(sql`${t.status} in ('pending','provisioning','starting','running','stopping')`),
+  index('desktop_by_gateway').on(t.connectionId,t.status),
+  check('desktop_state',sql`${t.status} in ('pending','provisioning','starting','running','stopping','stopped','failed')`),
+]);
 
 /** Container configuration and capacity limits for a tenant deployment. */
 export const deployments = pgTable('deployments', {
@@ -256,6 +283,7 @@ export const poolInventory = pgTable('pool_inventory', {
 export const runnerTasks = pgTable('runner_tasks', {
   jobId: uuid('job_id').primaryKey().references(() => jobs.id, { onDelete: 'cascade' }),
   connectionId: uuid('connection_id').notNull().references(() => cloudConnections.id),
+  logTail: text('log_tail'),
   spec: jsonb('spec').notNull(),
   cancelRequested: boolean('cancel_requested').default(false).notNull(),
   downloadPending: boolean('download_pending').default(false).notNull(),
@@ -264,6 +292,7 @@ export const runnerTasks = pgTable('runner_tasks', {
 
 export const cloudRuns = pgTable('cloud_runs', {
   jobId: uuid('job_id').primaryKey().references(() => jobs.id, { onDelete: 'cascade' }),
+  logTail: text('log_tail'),
   poolId: text('pool_id').notNull(), spec: jsonb('spec').notNull(), remoteId: text('remote_id'),
   dispatchAt: time('dispatch_at'), cancelRequested: boolean('cancel_requested').default(false).notNull(),
   nextPollAt: time('next_poll_at').defaultNow(),

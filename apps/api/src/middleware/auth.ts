@@ -1,4 +1,5 @@
 import { sessionUser } from '../routes/identity.js';
+import { mcpPrincipal, mcpPermissions } from './mcp-principal.js';
 import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
@@ -12,6 +13,14 @@ declare module 'fastify' {
 /** Authenticate a scope before parsing a resource request. */
 export function authorize(db: Database, scope: string | null, optional = false) {
   return async (request: FastifyRequest) => {
+    const principal = mcpPrincipal.getStore();
+    if (principal) {
+      if (!scope || !mcpPermissions.has(scope)) throw new ApiError('FORBIDDEN', 'Outside MCP permissions');
+      request.orgId = principal.orgId;
+      request.userId = principal.id;
+      request.apiKeyName = 'MCP OAuth';
+      return;
+    }
     const header = request.headers.authorization;
     if (!header) {
       const user = await sessionUser(db,request);

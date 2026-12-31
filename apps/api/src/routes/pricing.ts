@@ -54,8 +54,8 @@ export function registerPricing(app: FastifyInstance, db: Database, aws?: AwsPro
       const best = rows.filter(o => !o.stale && o.availability !== 'unavailable' && o.price !== null &&
         (maxPrice ?? Infinity) >= o.price).sort((a,b) => a.price! - b.price!)[0];
       const spot = rows.filter(o => !o.stale && o.spotAvailability !== 'unavailable' && o.spotPrice !== null && o.spotPrice <= (maxPrice ?? Infinity)).sort((a,b) => a.spotPrice! - b.spotPrice!)[0];
-      return [{type,name,vram,listedProviders:listed.map(g => g.provider),bestPrice:best ? {provider:best.provider,price:best.price,region:best.region} : null,
-        bestSpotPrice:spot ? {provider:spot.provider,price:spot.spotPrice,region:spot.region} : null,
+      return [{type,name,vram,listedProviders:listed.map(g => g.provider),bestPrice:best ? {provider:best.provider,price:best.price,region:best.region,availability:best.availability} : null,
+        bestSpotPrice:spot ? {provider:spot.provider,price:spot.spotPrice,region:spot.region,availability:spot.spotAvailability} : null,
         ...(provider === 'gcp' && gcpReservationModels.has(type) && !best && !spot ? {
           purchaseNote: { text: 'Reservation or commitment required', source: gcpPurchaseOptionsUrl },
         } : {}),

@@ -1,6 +1,6 @@
 ﻿# Connect your provider to SCOPE
 
-In the hosted dashboard open **Settings → Cloud connections**, add Google Cloud, Azure, CoreWeave or Lambda, and enter the region of your GPU resources. Save the one-time pairing.json download in a private folder. Download and extract the provider-runner source archive into a separate folder. Run the following commands from the extracted directory.
+In the hosted dashboard open **Settings → Cloud connections**, add Google Cloud, Azure, CoreWeave, Lambda or RunPod, and enter the region of your GPU resources. Save the one-time pairing.json download in a private folder. Download and extract the provider-runner source archive into a separate folder. Run the following commands from the extracted directory.
 
 ## Prepare the GPU account
 
@@ -12,6 +12,7 @@ Use one dedicated on-demand GPU pool, one pairing and one persistent PostgreSQL 
 | Azure | Provide Azure Identity credentials for your tenant such as AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET. Use a dedicated Linux GPU Batch pool with one task slot per node, Docker, NVIDIA runtime, Python 3 and registry access. Grant Batch job/task management and pool/node reads, plus Blob access and permission to generate user-delegation SAS URLs. Set the Batch endpoint, pool, storage account and container. |
 | CoreWeave | Install kubectl and configure a context and dedicated namespace with Job/Pod access, node reads and permission to list pods for capacity checks. Specify the GPU node selector, image pull secret if required and a trusted uploader image containing sh, tar and curl. Configure an Amazon S3 bucket and scoped AWS credentials for output. Isolate model pods from service-account credentials and metadata through cluster policies. |
 | Lambda | Set LAMBDA_API_KEY on the runner. Register the SSH key named in your config and select an instance type in its actual region. Use an image with cloud-init, Python 3, Docker, NVIDIA runtime and registry access. Configure an Amazon S3 bucket and scoped AWS credentials for output. |
+| RunPod | Set RUNPOD_API_KEY privately on the runner with access to the v2 GPU catalog and pod lifecycle. Set pool.region to the data center ID and pool.instanceType to the exact GPU catalog ID. Set modelCommand to the executable and its arguments inside the approved Python 3 image. Set hourlyMicros to the maximum allowed price per GPU-hour in millionths of USD. Provide an S3 bucket and scoped output credentials. The runner rechecks regional capacity and rate before launching. Pods terminate when the supervisor exits and have a provider-side stop deadline. |
 
 ## Start the runner
 

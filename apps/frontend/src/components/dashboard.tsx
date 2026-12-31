@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  Monitor,
   Settings,
   Tag,
   X,
@@ -39,6 +40,7 @@ const nav = [
     items: [
       ['Overview', '/overview', LayoutGrid],
       ['Jobs', '/jobs', Activity],
+      ['GPU desktops', '/desktop', Monitor],
       ['Deployments', '/deployments', Box],
     ],
   },

@@ -102,7 +102,7 @@ def run():
         variables.update(SCOPE_CHECKPOINT_DIR='/checkpoint', SCOPE_RESUME_FILE='/checkpoint/resume.tar.gz' if checkpoint.get('resume') else '')
     try:
         child = client.containers.create(
-            image.id, name=name, environment=variables, volumes=["/output", "/checkpoint"] if checkpoint else ["/output"],
+            image.id, command=spec.get('command'), name=name, environment=variables, volumes=["/output", "/checkpoint"] if checkpoint else ["/output"],
             network_mode="none", cap_drop=["ALL"], security_opt=["no-new-privileges"],
             device_requests=[DeviceRequest(driver="nvidia", device_ids=ids, capabilities=[["gpu"]])],
             mem_limit="6g", nano_cpus=3000000000, pids_limit=512,
