@@ -1,6 +1,6 @@
 import process from 'node:process';
 import { randomBytes, createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { browserSessions, createDatabase, deployments, organizations, users, cloudConnections, jobs, usageRecords } from '@scope/db';
 import { buildServer } from '../dist/server.js';
@@ -11,11 +11,11 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
   const cookie = '__Host-scope-session=' + raw,
     origin = 'https://console.example.org';
   beforeAll(async () => {
-    process.env.SCOPE_OIDC_ISSUER = 'https://issuer.example.org';
-    process.env.SCOPE_OIDC_CLIENT_ID = 'test';
-    process.env.SCOPE_PUBLIC_ORIGIN = origin;
-    process.env.SCOPE_TRUSTED_PRINCIPAL = 'arn:aws:iam::111111111111:role/test';
-    process.env.SCOPE_API_BACKGROUND_TASKS = 'false';
+    vi.stubEnv('SCOPE_OIDC_ISSUER', 'https://issuer.example.org');
+    vi.stubEnv('SCOPE_OIDC_CLIENT_ID', 'test');
+    vi.stubEnv('SCOPE_PUBLIC_ORIGIN', origin);
+    vi.stubEnv('SCOPE_TRUSTED_PRINCIPAL', 'arn:aws:iam::111111111111:role/test');
+    vi.stubEnv('SCOPE_API_BACKGROUND_TASKS', 'false');
     database = createDatabase(process.env.DATABASE_URL);
     [org] = await database.db
       .insert(organizations)
@@ -50,6 +50,7 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
       await database.db.delete(organizations).where(eq(organizations.id, org.id));
     }
     await database?.close();
+    vi.unstubAllEnvs();
   });
   test('a cookie authenticates the owner, rejects foreign-origin mutations and cannot spend operator funds', async () => {
     const me = await app.inject({ url: '/v1/me', headers: { cookie } });
@@ -68,7 +69,7 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
     const list = await app.inject({ url: '/v1/cloud-connections', headers: { cookie } });
     expect(list.json()).toMatchObject({
       requiresConnection: true,
-      supportedProviders: ['aws','gcp','azure','coreweave','lambda'],
+      supportedProviders: ['aws','gcp','azure','coreweave','lambda','runpod'],
       connections: [],
     });
     expect(
@@ -77,7 +78,7 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
     ).toBe(204);
     expect((await app.inject({ url: '/v1/me', headers: { cookie } })).statusCode).toBe(401);
   });
-  test('pairs four isolated provider runners, records provider costs once per job, and renews output links', async () => {
+  test('pairs five isolated provider runners, records provider costs once per job, and renews output links', async () => {
     const token=randomBytes(32).toString('hex');
     await database.db.insert(browserSessions).values({userId:user.id,digest:createHash('sha256').update(token).digest('hex'),expiresAt:new Date(Date.now()+60000)});
     const userHeaders={cookie:'__Host-scope-session='+token,origin};
@@ -85,7 +86,7 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
     const image='registry.example/model@sha256:'+'a'.repeat(64);
     await database.db.update(deployments).set({containerImage:image,gpuType:'h100',gpuCount:2}).where(eq(deployments.id,dep.id));
     let other;
-    for(const provider of ['gcp','azure','coreweave','lambda']){
+    for(const provider of ['gcp','azure','coreweave','lambda','runpod']){
       const response=await api('/cloud-connections','POST',{provider,name:'test',region:'east',configuration:{}});
       expect(response.statusCode).toBe(201);
       const {id,pairing}=response.json(), runner={authorization:'Bearer '+pairing.token};
