@@ -96,6 +96,13 @@ export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, m
     const [org] = await tx.select({preferences:organizations.gpuPreferences}).from(organizations)
       .where(eq(organizations.id,orgId)).for('update');
     const limits = org?.preferences ?? {};
+    // Desktops and jobs draw on the same workspace concurrency and spending limits.
+    const desktopSpend = (period: 'day'|'month') => sql`(select coalesce(sum(hourly_usd *
+      greatest(0,extract(epoch from (coalesce(stopped_at,greatest(expires_at,now())) -
+        greatest(coalesce(started_at,case when stopped_at is null then created_at else stopped_at end),
+          date_trunc(${period},now() at time zone 'UTC') at time zone 'UTC'))))/3600),0)
+      from desktop_sessions where org_id=${orgId} and (stopped_at is null or stopped_at >=
+        date_trunc(${period},now() at time zone 'UTC') at time zone 'UTC'))`;
     if (typeof limits.budget_limit_per_job === 'number' && Number(reserve) > limits.budget_limit_per_job)
       throw new ApiError('CONFLICT','Projected charge exceeds the workspace per-job GPU budget.');
     const daily = Math.min(maxDailyCostUsd ?? Infinity, Number(limits.budget_limit_daily ?? Infinity));
@@ -103,7 +110,7 @@ export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, m
       const [day] = await tx.execute(sql`select
         (select coalesce(sum(reserved_usd),0) from jobs where org_id=${orgId} and status in ('pending','queued','running','interrupted')) +
         (select coalesce(sum(${recordedCloudCost}),0) from usage_records where org_id=${orgId}
-          and recorded_at >= date_trunc('day',now() at time zone 'UTC') at time zone 'UTC') as committed`);
+          and recorded_at >= date_trunc('day',now() at time zone 'UTC') at time zone 'UTC') + ${desktopSpend('day')} as committed`);
       if (Number(day?.committed) + Number(reserve) > daily)
         throw new ApiError('CONFLICT','Daily GPU budget would be exceeded including active job reservations.');
     }
@@ -116,7 +123,8 @@ export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, m
       .int()
       .positive()
       .parse(process.env.SCOPE_WORKSPACE_ACTIVE_JOBS ?? 2);
-    const [totals] = await tx.execute(sql`select count(*)::int as active,coalesce(sum(reserved_usd),0) +
+    const [totals] = await tx.execute(sql`select count(*)::int + (select count(*) from desktop_sessions where org_id=${orgId}
+        and stopped_at is null) as active,coalesce(sum(reserved_usd),0) + ${desktopSpend('month')} +
         (select coalesce(sum(${recordedCloudCost}),0) from usage_records where org_id=${orgId}
         and recorded_at >= date_trunc('month',now() at time zone 'UTC') at time zone 'UTC') as spent
         from jobs where org_id=${orgId} and status in ('pending','queued','running','interrupted')`);
