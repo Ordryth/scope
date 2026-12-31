@@ -154,7 +154,7 @@ export async function refreshInventory(
       ),
     ),
     ...market.pools
-      .filter((p) => p.provider !== 'lambda')
+      .filter((p) => p.provider !== 'lambda' && p.provider !== 'runpod')
       .map((p) =>
         record(p.id, () =>
           p.provider === 'azure'

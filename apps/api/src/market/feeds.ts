@@ -330,6 +330,20 @@ export function lambdaPublicOffers(html: string): Offer[] {
   if (!rows.length) throw new Error('No Lambda public GPU prices found');
   return rows;
 }
+export async function runpodPrices() {
+  const { podCatalog } = await import('./runpod.js');
+  const rows: Offer[] = [];
+  for (const g of await podCatalog()) {
+    const type = gpuName(g.id, g.memory) ?? g.id;
+    for (const dc of g.dataCenters ?? []) {
+      const available = ['LOW','MEDIUM','HIGH'].includes(dc.availability);
+      rows.push(row('runpod', dc.id, g.id, type, 1, g.price?.secure ?? null, null,
+        'RunPod Secure Cloud catalog', available ? (dc.availability === 'LOW' ? 'limited' : 'available') :
+          dc.availability === 'NONE' ? 'unavailable' : 'unknown', g.memory));
+    }
+  }
+  return rows;
+}
 export async function lambdaPublicPrices() {
   const res = await fetch('https://lambda.com/pricing', { signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new Error('Lambda pricing HTTP ' + res.status);
