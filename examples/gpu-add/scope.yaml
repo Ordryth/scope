@@ -1,0 +1,8 @@
+name: gpu-add
+gpu: a10g
+container:
+  dockerfile: ./Dockerfile
+timeout: 120
+scaling:
+  min: 0
+  max: 1
