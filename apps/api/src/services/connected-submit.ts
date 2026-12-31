@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { calculateCostMicros } from '@scope/core';
-import { batchRuns, cloudConnections, deployments, jobPlans, jobs, spotAttempts, type Database } from '@scope/db';
+import { organizations, batchRuns, cloudConnections, deployments, jobPlans, jobs, spotAttempts, type Database } from '@scope/db';
 import { ApiError, jobOptions, submitRequest } from '@scope/shared';
 import { AwsProvider } from './aws-provider.js';
 import { estimate } from './pricing.service.js';
@@ -92,7 +92,21 @@ function executionBudget(d: Deployment, { p }: Pool, o: Options) {
     reserve: (attemptCost(d, p.hourlyMicros) * attempts + (fallback ? attemptCost(d, p.demandMicros) : 0)).toFixed(6),
   };
 }
-export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, maxCostUsd?: number) {
+export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, maxCostUsd?: number, maxDailyCostUsd?: number) {
+    const [org] = await tx.select({preferences:organizations.gpuPreferences}).from(organizations)
+      .where(eq(organizations.id,orgId)).for('update');
+    const limits = org?.preferences ?? {};
+    if (typeof limits.budget_limit_per_job === 'number' && Number(reserve) > limits.budget_limit_per_job)
+      throw new ApiError('CONFLICT','Projected charge exceeds the workspace per-job GPU budget.');
+    const daily = Math.min(maxDailyCostUsd ?? Infinity, Number(limits.budget_limit_daily ?? Infinity));
+    if (Number.isFinite(daily)) {
+      const [day] = await tx.execute(sql`select
+        (select coalesce(sum(reserved_usd),0) from jobs where org_id=${orgId} and status in ('pending','queued','running','interrupted')) +
+        (select coalesce(sum(${recordedCloudCost}),0) from usage_records where org_id=${orgId}
+          and recorded_at >= date_trunc('day',now() at time zone 'UTC') at time zone 'UTC') as committed`);
+      if (Number(day?.committed) + Number(reserve) > daily)
+        throw new ApiError('CONFLICT','Daily GPU budget would be exceeded including active job reservations.');
+    }
     const cap = z.coerce
       .number()
       .positive()
@@ -174,7 +188,7 @@ export async function submitConnected(
   try {
     const selected = await selectConnectedPool(config, c, d, o);
     const { attempts, reserve } = executionBudget(d, selected, o);
-    await reserveWorkspace(tx, orgId, reserve, o.maxCostUsd);
+    await reserveWorkspace(tx, orgId, reserve, o.maxCostUsd, o.maxDailyCostUsd);
     const [j] = await tx.insert(jobs).values({
       orgId, deploymentId: d.id, connectionId: c.id, connectionConfig: config, reservedUsd: reserve,
       input: body.input, priority: body.priority, options: o, executionMode: o.mode,

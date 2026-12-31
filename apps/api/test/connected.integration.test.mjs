@@ -95,6 +95,7 @@ describe.skipIf(!process.env.DATABASE_URL)('customer-funded admission', () => {
     await expect(run({ spotOnly: true })).rejects.toThrow(/quota.*0 vCPUs/);
     await expect(run({}, randomUUID())).rejects.toThrow(/verified provider/);
     await expect(run({ maxCostUsd: 0.001 })).rejects.toThrow(/budget/);
+    await expect(run({ maxDailyCostUsd: 0.000001 })).rejects.toThrow(/Daily GPU budget/);
   });
   test('checks image trust before quoting and prepares one protected CUDA deployment', async () => {
     const options = submitRequest.parse({deploymentId:'dep_' + dep.id,input:{},options:{allowSpot:false}}).options;
