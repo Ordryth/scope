@@ -1,0 +1,12 @@
+{
+  "pools": [{
+    "region_note": "Use the paired connection region. Replace the example machine rate with your whole-instance USD rate.",
+    "gpuType": "A10G",
+    "instanceType": "g5.xlarge",
+    "cards": 1,
+    "vramGb": 24,
+    "diskGb": 100,
+    "hourlyUsd": 1.006,
+    "images": { "base": "YOUR_REGISTRY/scope-desktop@sha256:YOUR_DIGEST" }
+  }]
+}
