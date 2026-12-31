@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import rateLimit, { normalizeIP } from '@fastify/rate-limit';
-import { isIP } from 'node:net';
+import { registerRequestLimits } from '../middleware/request-limits.js';
 import type { Redis } from 'ioredis';
 import type { AwsProvider } from '../services/aws-provider.js';
 import { organizations, users, type Database } from '@scope/db';
@@ -22,18 +21,7 @@ export interface Services { db: Database; queue: ReturnType<typeof createJobQueu
 
 /** Register versioned endpoints under the caller's Fastify prefix. */
 export async function registerRoutes(app: FastifyInstance, services: Services) {
-  const trustGateway = process.env.SCOPE_TRUST_GATEWAY_CLIENT_IP === 'true';
-  await app.register(rateLimit, {
-    global: false,
-    redis: services.rateLimitRedis,
-    nameSpace: 'scope:http-rate:',
-    timeWindow: '1 minute',
-    keyGenerator(request) {
-      // Only enable this in the private stack where API Gateway overwrites the header.
-      const client = trustGateway && request.headers['x-scope-client-ip'];
-      return normalizeIP(typeof client === 'string' && isIP(client) ? client : request.ip, 64);
-    },
-  });
+  await registerRequestLimits(app, services.rateLimitRedis);
   app.decorateRequest('orgId', '');
   app.decorateRequest('apiKeyId', '');
   app.decorateRequest('apiKeyName', '');

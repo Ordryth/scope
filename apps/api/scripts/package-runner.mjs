@@ -20,7 +20,7 @@ function sources(path){
 try{
   for(const file of ['.gitignore','LICENSE','NOTICE','BRAND-LICENSE.md','apps/cli/LICENSE','apps/cli/NOTICE','apps/cli/README.md','pnpm-workspace.yaml','pnpm-lock.yaml','package.json','tsconfig.base.json','packages/db/drizzle.config.ts',
     'apps/worker/gpu/checkpoint.py','deploy/marketplace/pools.example.json','deploy/marketplace/spot.md'])copy(file);
-  for(const pkg of ['apps/api','apps/cli','packages/db','packages/core','packages/shared','packages/queue','packages/storage']){
+  for(const pkg of ['apps/api','apps/cli','apps/mcp','packages/db','packages/core','packages/shared','packages/queue','packages/storage']){
     copy(pkg+'/package.json');copy(pkg+'/tsconfig.json');sources(pkg+'/src');
   }
   // Distribute the customer stack. Select source files explicitly: local Terraform

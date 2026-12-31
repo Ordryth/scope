@@ -65,3 +65,9 @@
 !deploy/terraform/modules/*/
 !deploy/terraform/modules/*/*.tf
 !deploy/terraform/modules/batch/launcher.mime
+
+!apps/mcp/
+!apps/mcp/package.json
+!apps/mcp/tsconfig.json
+!apps/mcp/src/
+!apps/mcp/src/**

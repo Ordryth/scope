@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { registerMcp } from './routes/mcp.js';
 import cors from '@fastify/cors';
 import { registerErrors } from './middleware/error-handler.js';
 import { registerHealth } from './routes/health.js';
@@ -19,6 +20,7 @@ export function buildServer(ready: () => Promise<void>, services?: Services) {
   registerErrors(app);
   registerHealth(app, ready);
   if (services) {
+    app.register(async mcp => registerMcp(mcp, services.db, services.rateLimitRedis));
     app.register(async api => registerRoutes(api, services), { prefix: '/v1' });
     // HTTP-only replicas share the primary API's database and queue.
     if (process.env.SCOPE_API_BACKGROUND_TASKS === 'false') return app;
