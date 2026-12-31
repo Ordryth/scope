@@ -19,7 +19,7 @@ import type { CheckpointStore } from '@scope/db';
 type Location =
   | { provider: 'gcp'; bucket: string }
   | { provider: 'azure'; bucket: string; storageAccount: string }
-  | { provider: 'coreweave' | 'lambda' | 'aws'; bucket: string; s3Region: string };
+  | { provider: 'coreweave' | 'lambda' | 'runpod' | 'aws'; bucket: string; s3Region: string };
 
 export const azureIdentity = new DefaultAzureCredential();
 const gcs = new Storage();

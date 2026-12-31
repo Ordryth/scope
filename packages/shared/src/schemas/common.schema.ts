@@ -6,7 +6,7 @@ export function resourceId(prefix: string) {
 }
 
 export const gpuType = z.enum(['auto', 't4', 'l4', 'a10', 'a10g', 'a100-40gb', 'a100-80gb', 'h100', 'h200', 'p4', 'v100-16gb', 'v100-32gb', 'l40', 'l40s', 'b200', 'b300', 'gb200', 'gb300', 'rtx-pro-4500', 'rtx-pro-6000', 'gh200', 'h100-nvl', 'a6000', 'quadro-rtx-6000']);
-export const cloudProvider = z.enum(['aws', 'gcp', 'azure', 'coreweave', 'lambda']);
+export const cloudProvider = z.enum(['aws', 'gcp', 'azure', 'coreweave', 'lambda', 'runpod']);
 export const status = z.enum(['pending', 'queued', 'running', 'interrupted', 'completed', 'failed', 'cancelled']);
 export const mode = z.enum(['fastest', 'balanced', 'cheapest', 'spot', 'batch']);
 export const httpUrl = z.string().url().regex(/^https?:\/\//i);
