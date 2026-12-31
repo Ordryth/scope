@@ -244,6 +244,10 @@ locals {
     SCOPE_API_BASE_URL            = local.public_origin,
     SCOPE_TRUSTED_PRINCIPAL       = aws_iam_role.api.arn,
     SCOPE_OIDC_CLIENT_ID          = aws_cognito_user_pool_client.web.id,
+    SCOPE_MCP_CLIENT_ID           = try(aws_cognito_user_pool_client.mcp[0].id, ""),
+    SCOPE_MCP_CLAUDE_CLIENT_ID    = try(aws_cognito_user_pool_client.browser_mcp["claude"].id, ""),
+    SCOPE_MCP_CHATGPT_CLIENT_ID   = try(aws_cognito_user_pool_client.browser_mcp["chatgpt"].id, ""),
+    SCOPE_MCP_OAUTH_DOMAIN        = "https://${aws_cognito_user_pool_domain.web.domain}.auth.${var.region}.amazoncognito.com",
     SCOPE_OIDC_ISSUER             = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.users.id}",
     REDIS_URL                     = "rediss://${aws_elasticache_replication_group.web.primary_endpoint_address}:6379"
   }
@@ -304,7 +308,15 @@ resource "aws_ecs_service" "web" {
     container_name   = "dashboard"
     container_port   = 3000
   }
-  depends_on = [aws_lb_listener.web, aws_iam_role_policy.password, aws_iam_role_policy.gcp_pricing, aws_iam_role_policy_attachment.execution]
+  dynamic "load_balancer" {
+    for_each = aws_lb_target_group.mcp
+    content {
+      target_group_arn = load_balancer.value.arn
+      container_name   = "api"
+      container_port   = 3001
+    }
+  }
+  depends_on = [aws_lb_listener.web, aws_lb_listener_rule.mcp, aws_iam_role_policy.password, aws_iam_role_policy.gcp_pricing, aws_iam_role_policy_attachment.execution]
 }
 resource "aws_cloudwatch_metric_alarm" "unhealthy" {
   alarm_name          = "${local.name}-unavailable"
