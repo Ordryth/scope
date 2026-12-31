@@ -57,6 +57,8 @@ AWS Batch on A10G has been verified with a real GPU job. The other hosted connec
 
 ## Guides
 
+- **Open a GPU desktop** — [Browser and CLI walkthrough, desktop images and gateway setup](deploy/desktop/README.md)
+
 - **Develop a workload** — [CLI commands](apps/cli/README.md) and [local API, worker, and usage reference](docs/local-runtime.md)
 - **Choose capacity** — [GPU marketplace and routing](deploy/marketplace/README.md) and [spot execution and checkpointing](deploy/marketplace/spot.md)
 - **Operate SCOPE** — [AWS Batch infrastructure](deploy/terraform/README.md) and [self-hosted dashboard and API](deploy/hosted/README.md)
