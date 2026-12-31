@@ -35,6 +35,8 @@ Open the [local dashboard](http://127.0.0.1:5173) to browse GPUs. Use the seeded
 
 ## Run a job in your cloud
 
+Run `pnpm mcp:setup` from this checkout to connect Claude Desktop and check browser access for Claude and ChatGPT. [SCOPE MCP setup](apps/mcp/README.md)
+
 For a first run on AWS, select a verified connection by name and review the estimated cost before starting a CUDA memory check on an A10G. The completed job includes a result archive, recorded cost, and a CLI command to repeat it. [Run your first GPU job](https://scope.imagica.co.in/setup/first-job)
 
 The public setup guides include the AWS stack, CUDA model source, and provider runner downloads. Developers can install the CLI directly from the website. [Cloud provider guides](https://scope.imagica.co.in/setup/cloud) · [Install the CLI](https://scope.imagica.co.in/setup/cli)

@@ -15,6 +15,13 @@
 !BRAND-LICENSE.md
 !apps/cli/src/
 !apps/cli/src/**
+!apps/mcp/
+!apps/mcp/package.json
+!apps/mcp/README.md
+!apps/mcp/scripts/
+!apps/mcp/scripts/package.mjs
+!apps/mcp/src/
+!apps/mcp/src/**
 !apps/frontend/
 !apps/frontend/package.json
 !apps/frontend/next.config.mjs
