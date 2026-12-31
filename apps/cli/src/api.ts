@@ -42,11 +42,12 @@ export class Api {
   constructor(
     readonly origin: string,
     private readonly key?: string,
+    private readonly send: typeof fetch = fetch,
   ) {}
   async request<T>(path: string, method = 'GET', body?: unknown, requestId?: string): Promise<T> {
     let response;
     try {
-      response = await fetch(this.origin + '/v1' + path, {
+      response = await this.send(this.origin + '/v1' + path, {
         method,
         redirect: 'error',
         signal: AbortSignal.timeout(30000),
@@ -86,6 +87,12 @@ export class Api {
   }
   job(id: string) {
     return this.request<Job>('/jobs/' + encodeURIComponent(id));
+  }
+  localOutput(id: string) {
+    return this.send(this.origin + '/v1/jobs/' + encodeURIComponent(id) + '/output', {
+      redirect:'error',signal:AbortSignal.timeout(300000),
+      headers:this.key ? {authorization:'Bearer ' + this.key} : {},
+    });
   }
   async *deployments(match?: string) {
     let cursor = '';
