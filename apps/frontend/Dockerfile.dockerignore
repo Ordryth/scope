@@ -36,6 +36,7 @@ apps/frontend/public/downloads/*
 !apps/frontend/public/downloads/scope-cli-0.2.1.tgz
 !apps/frontend/public/downloads/scope-cli-0.3.0.tgz
 !apps/frontend/public/downloads/scope-cli-0.3.1.tgz
+!apps/frontend/public/downloads/scope-cli-0.3.2.tgz
 apps/frontend/public/licenses/
 !apps/frontend/scripts/
 !apps/frontend/scripts/**
