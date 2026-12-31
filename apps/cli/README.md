@@ -32,6 +32,17 @@ scope logs job_<id> --follow
 
 Use the deployment name printed by `scope deploy`. On Windows PowerShell 5.1, `scope run my-model --file input.json --wait` avoids native command-line JSON quoting issues. Input files must contain a JSON object, e.g. `{"prompt":"hello"}`.
 
+### Run from your project folder
+
+After signing in and deploying your image, run `scope connections`. Copy your verified connection’s ID into the top-level `connection` field of `scope.yaml`. The project’s `name` identifies the deployment. From that folder you can now estimate and run without copying IDs each time:
+
+```sh
+scope estimate
+scope run --wait
+```
+
+For a job with input, add `--file input.json` to both commands. Use `--connection` to override the project setting for a single command. Passing a deployment name explicitly works from any directory and ignores project defaults.
+
 `scope init` uses the current folder name and writes:
 
 ```yaml
