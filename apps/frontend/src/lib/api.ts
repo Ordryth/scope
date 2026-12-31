@@ -223,7 +223,7 @@ export type GpuDetail = {
   providers: Offer[];
   listings: { provider: string; source: string }[];
 };
-export const providers = ['aws', 'gcp', 'azure', 'coreweave', 'lambda'];
+export const providers = ['aws', 'gcp', 'azure', 'coreweave', 'lambda', 'runpod'];
 export const labels: Record<string, string> = {
   aws: 'AWS',
   gcp: 'GCP',

@@ -21,7 +21,7 @@ try:
         "script": "return Array.from(document.querySelectorAll('nav[aria-label=\"Provider setup guides\"] a'), a => a.hash)",
         "args": [],
     })
-    assert result == ["#aws", "#gcp", "#azure", "#coreweave", "#lambda"], result
+    assert result == ["#aws", "#gcp", "#azure", "#coreweave", "#lambda", "#runpod"], result
     link = driver("POST", path + "/element", {"using": "css selector", "value": "a[href='#gcp']"})
     driver("POST", path + "/element/" + next(iter(link.values())) + "/click", {})
     assert driver("GET", path + "/url").endswith("#gcp")

@@ -42,7 +42,7 @@ test('each cloud guide opens from CLI setup and copies commands for the selected
   await page.goto(origin + '/setup/cli');
   await page.getByRole('button', { name: 'macOS / Linux' }).click();
   const nav = page.getByRole('navigation', { name: 'Cloud CLI guides' });
-  await expect(nav.getByRole('link')).toHaveCount(5);
+  await expect(nav.getByRole('link')).toHaveCount(6);
   await nav.getByRole('link', { name: 'Microsoft Azure' }).click();
   await expect(page.getByRole('button', { name: 'macOS / Linux (Bash)' })).toHaveAttribute('aria-pressed', 'true');
   const providers = page.getByRole('navigation', { name: 'Provider setup guides' });
