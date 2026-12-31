@@ -1,3 +1,4 @@
+import { launchPod, observePod, releasePod } from './runpod.js';
 import { spawn } from 'node:child_process';
 import { GoogleAuth } from 'google-auth-library';
 import type { RemotePool } from './config.js';
@@ -111,6 +112,7 @@ export function kubeJob(p: Extract<RemotePool, { provider: 'coreweave' }>, s: Ru
             {
               name: 'model',
               image: s.image,
+              args: s.command,
               volumeMounts: checkpoint ? [...mount, checkpointMount] : mount,
               env: Object.entries({
                 ...s.env,
@@ -184,6 +186,7 @@ const lambda = <T>(path: string, method?: string, body?: unknown) =>
   request<T>(lambdaApi + path, lambdaHeaders().authorization, method, body);
 export async function launch(p: RemotePool, s: RunSpec, u: Upload): Promise<string> {
   const id = name(s);
+  if (p.provider === 'runpod') return launchPod(p, s, u);
   try {
     if (p.provider === 'coreweave') await kubectl(p, ['create', '-f', '-'], kubeJob(p, s, u));
     else if (p.provider === 'gcp') {
@@ -364,6 +367,7 @@ export async function observe(p: RemotePool, s: RunSpec, remoteId?: string | nul
         end: Date.parse(task.executionInfo?.endTime ?? ''),
       };
     }
+    if (p.provider === 'runpod') return observePod(id, remoteId);
     type Vm = { id: string; name: string; status: string };
     const vm = remoteId
       ? (await lambda<{ data: Vm }>('/instances/' + remoteId)).data
@@ -390,6 +394,7 @@ export async function release(p: RemotePool, s: RunSpec, remoteId?: string | nul
     if (p.provider === 'azure') await azure(p, '/jobs/' + id, 'DELETE');
     if (p.provider === 'coreweave')
       await kubectl(p, ['delete', 'job', id, '--ignore-not-found', '--cascade=foreground', '--wait=false']);
+    if (p.provider === 'runpod' && remoteId) await releasePod(remoteId);
     if (p.provider === 'lambda' && remoteId)
       await lambda('/instance-operations/terminate', 'POST', { instance_ids: [remoteId] });
   } catch (e) {

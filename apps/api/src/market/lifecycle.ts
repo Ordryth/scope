@@ -3,7 +3,7 @@ import { cloudRuns, finishJob, jobs, type Database } from '@scope/db';
 import { z } from 'zod';
 import { artifactSize, artifactUrl } from './artifacts.js';
 import { type RemotePool } from './config.js';
-import { HttpError, launch, observe, release } from './executors.js';
+import { HttpError, kubectl, launch, observe, release } from './executors.js';
 import { objectKey, runSpec } from './launcher.js';
 import { interrupted } from './scheduler.js';
 
@@ -14,6 +14,7 @@ const receipt = z
     interrupted: z.boolean().optional(),
     start: z.number().int().positive(),
     end: z.number().int().positive(),
+    logs: z.string().max(65536).optional(),
     size: z.number().int().nonnegative().optional(),
     error: z.string().max(1000).optional(),
   })
@@ -58,12 +59,13 @@ export async function advanceCloud(db: Database, id: string) {
       p = saved.pool,
       s = runSpec.parse(saved.model);
     const key = objectKey(s);
+    const instanceJob = p.provider === 'lambda' || p.provider === 'runpod';
     const deadline =
       run.dispatchAt!.getTime() + (Math.max(900, p.coldStartSeconds * 3) + s.timeout + 300) * 1000;
     const expired = Date.now() >= deadline;
     const st = await observe(p, s, run.remoteId).catch((err) => {
       if (!expired && !run.cancelRequested) throw err;
-      if (p.provider === 'lambda' && !run.remoteId) throw err;
+      if (instanceJob && !run.remoteId) throw err;
       return {
         state: 'failed' as const,
         id: run.remoteId ?? undefined,
@@ -78,8 +80,10 @@ export async function advanceCloud(db: Database, id: string) {
       .update(cloudRuns)
       .set({ remoteId, nextPollAt: new Date(Date.now() + 10000) })
       .where(where);
-    if (st.state === 'missing' && !run.remoteId && !expired && !run.cancelRequested) {
-      if (!claim.first && p.provider === 'lambda') return;
+    const orphanReceipt = p.provider === 'runpod' && !claim.first && !remoteId && st.state === 'missing' && !expired
+      ? await readReceipt(p,key + '.json') : undefined;
+    if (st.state === 'missing' && !run.remoteId && !expired && !run.cancelRequested && !orphanReceipt) {
+      if (!claim.first && instanceJob) return;
       const [archive, receipt] = await Promise.all([
         artifactUrl(p, key, true),
         artifactUrl(p, key + '.json', true),
@@ -107,16 +111,16 @@ export async function advanceCloud(db: Database, id: string) {
     )
       return;
     // An ambiguous Lambda launch must be rediscovered before acknowledging cancellation.
-    if (run.cancelRequested && p.provider === 'lambda' && !claim.first && !remoteId && !expired) return;
+    if (run.cancelRequested && instanceJob && !claim.first && !remoteId && !expired) return;
     const terminal = st.state === 'completed' || st.state === 'failed';
-    const result =
+    const result = orphanReceipt ?? (
       !run.cancelRequested &&
       !expired &&
       !!remoteId &&
       p.provider !== 'coreweave' &&
-      (terminal || (p.spot && !!remoteId) || (p.provider === 'lambda' && st.state === 'running'))
+      (terminal || (p.spot && !!remoteId) || (instanceJob && (st.state === 'running' || st.state === 'missing')))
         ? await readReceipt(p, key + '.json')
-        : undefined;
+        : undefined);
     const start =
       result?.start ??
       (st.start || job.startedAt?.getTime() || (st.state === 'running' ? Date.now() : undefined));
@@ -153,7 +157,7 @@ export async function advanceCloud(db: Database, id: string) {
       !terminal &&
       !run.cancelRequested &&
       !expired &&
-      !(p.provider === 'lambda' && result) &&
+      !(instanceJob && result) &&
       st.state !== 'missing'
     ) {
       await tx
@@ -169,7 +173,7 @@ export async function advanceCloud(db: Database, id: string) {
     let success =
       !expired &&
       !run.cancelRequested &&
-      (st.state === 'completed' || (p.provider === 'lambda' && result?.success)) &&
+      (st.state === 'completed' || (instanceJob && result?.success)) &&
       (p.provider === 'coreweave' || !!result?.success);
     const size = success ? await artifactSize(p, key) : undefined;
     success = !!success && size !== undefined && (p.provider === 'coreweave' || size === result?.size);
@@ -208,6 +212,11 @@ export async function advanceCloud(db: Database, id: string) {
             errorCode: run.cancelRequested ? 'CANCELLED' : expired ? 'TIMEOUT' : 'EXECUTION_FAILED',
           }),
     });
+    let logs = result?.logs;
+    if (p.provider === 'coreweave' && remoteId) {
+      logs = await kubectl(p,['logs','job/'+remoteId,'-c','model','--tail=1000','--limit-bytes=65000']).catch(() => undefined);
+    }
+    if (logs) await tx.update(cloudRuns).set({logTail:logs.slice(-65536)}).where(where);
     // Commit settlement before deleting evidence. Cleanup has its own retry cursor.
     await tx.update(cloudRuns).set({ nextPollAt: new Date(), remoteId }).where(where);
   });
