@@ -1,0 +1,8 @@
+#!/bin/bash
+set -eu
+case "${1:-}" in
+    comfyui) cd /opt/comfy; exec /opt/venv/bin/python main.py --listen 127.0.0.1 ;;
+    automatic1111) cd /opt/automatic1111; exec /opt/venv-automatic1111/bin/python launch.py --skip-prepare-environment --no-download-sd-model --port 7860 ;;
+    fooocus) cd /opt/fooocus; exec /opt/venv-fooocus/bin/python launch.py --disable-preset-download --listen 127.0.0.1 --port 7861 ;;
+    *) echo 'Usage: art-studio comfyui|automatic1111|fooocus' >&2; exit 2 ;;
+esac

@@ -42,3 +42,14 @@ FROM python-tools AS ml
 RUN pip install --no-cache-dir jupyterlab tensorboard
 ENV SCOPE_TEMPLATE=ml
 USER 10001:10001
+
+FROM python-tools AS ai-art
+ARG COMFYUI_COMMIT=507b58302b1a4c466d64be50aca5173c88c30da6
+RUN test -n "$COMFYUI_COMMIT" && echo "$COMFYUI_COMMIT" | grep -Eq '^[0-9a-f]{40}$' \
+    && wget -qO /tmp/comfy.tar.gz "https://github.com/Comfy-Org/ComfyUI/archive/${COMFYUI_COMMIT}.tar.gz" \
+    && mkdir -p /opt/comfy && tar -xf /tmp/comfy.tar.gz -C /opt/comfy --strip-components=1 && rm /tmp/comfy.tar.gz \
+    && pip install --no-cache-dir -r /opt/comfy/requirements.txt && chown -R desktop:desktop /opt/comfy
+COPY --chmod=755 deploy/desktop/image/install-art.sh deploy/desktop/image/art-studio /opt/scope/
+RUN /opt/scope/install-art.sh && ln -s /opt/scope/art-studio /usr/local/bin/art-studio
+ENV SCOPE_TEMPLATE=ai-art
+USER 10001:10001
