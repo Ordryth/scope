@@ -75,7 +75,8 @@ export function jobService(db: Database, queue: Queue, onFailure: (err: unknown)
     if (!d) throw new ApiError('NOT_FOUND', 'Deployment not found');
     if (d.status !== 'active') throw new ApiError('CONFLICT', 'Deployment is paused');
     if (body.options.mode === 'spot' && !body.options.allowSpot) throw new ApiError('BAD_REQUEST', 'Spot mode requires allowSpot');
-    if(body.connectionId) return submitConnected(tx,orgId,d,body);
+    if(body.connectionId) return submitConnected(tx,orgId,{ ...d, gpuType: body.options.gpuType ?? d.gpuType },body);
+    if (body.options.command || body.options.gpuType) throw new ApiError('BAD_REQUEST', 'Select a connection to override the GPU type');
     if(requiresConnection)throw new ApiError('CONFLICT','Connect and select a verified provider connection to run a job');
     if (market && (aws || market.pools.length)) {
       const id=randomUUID();
