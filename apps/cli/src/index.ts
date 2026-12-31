@@ -7,6 +7,7 @@ import { client, Api, type Identity, type Job } from './api.js';
 import { apiOrigin, originFor, readConfig, repositoryFor, repositoryPattern, saveConfig } from './config.js';
 import { initProject, project } from './project.js';
 import { deploy } from './deploy.js';
+import { registerDesktop } from './desktop.js';
 import { clean, input, logs, monthRange, run } from './jobs.js';
 
 const cli = new Command('scope')
@@ -290,6 +291,7 @@ config
     await saveConfig(conf);
     console.log('Saved ' + key);
   });
+registerDesktop(cli);
 if (process.argv.length === 2) cli.help();
 cli.parseAsync().catch((error) => {
   if (error?.name === 'ExitPromptError') {
