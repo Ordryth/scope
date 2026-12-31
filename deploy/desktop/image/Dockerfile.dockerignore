@@ -1,0 +1,10 @@
+**
+!LICENSE
+!NOTICE
+!deploy/
+!deploy/desktop/
+!deploy/desktop/image/
+!deploy/desktop/image/session.sh
+!deploy/desktop/image/install-art.sh
+!deploy/desktop/image/art-studio
+!deploy/desktop/image/bridge.py
