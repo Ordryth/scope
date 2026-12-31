@@ -24,6 +24,8 @@ export const runSpec = z.object({
     .optional(),
   org: z.string().uuid(),
   image: z.string().min(1),
+  command: z.array(z.string()).optional(),
+  maxHourlyMicros: z.number().int().positive().optional(),
   env: z.record(z.string(), z.string()),
   timeout: z.number().int().positive(),
   gpu: z.string(),
@@ -89,7 +91,7 @@ try:
     args = ['docker','create','--name',name,'--network','none','--gpus','all','--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','512','--volume','/output']
     if checkpoint: args.extend(['--volume','/checkpoint'])
     for k,v in s['env'].items(): args.extend(['--env',k+'='+v])
-    cmd(args + ['--',s['image']])
+    cmd(args + ['--',s['image']] + s.get('command', []))
     if checkpoint and checkpoint.get('resume'): cmd(['python3',helper,'restore',config,name,marker])
     if checkpoint and checkpoint['spot']: watcher=subprocess.Popen(['python3',helper,'watch',config,name,marker])
     cmd(['docker','start','-a',name])
@@ -107,6 +109,12 @@ except Exception as error:
 finally:
     if watcher and watcher.poll() is None: watcher.kill(); watcher.wait()
     result['interrupted'] = os.path.exists(marker)
+    try:
+        with tempfile.TemporaryFile() as log:
+            subprocess.run(['docker','logs','--tail','1000',name],stdout=log,stderr=subprocess.STDOUT,timeout=15)
+            log.seek(max(0,log.tell()-60000))
+            result['logs']=log.read().decode(errors='replace')
+    except (OSError,subprocess.SubprocessError): pass
     subprocess.run(['docker','rm','-fv',name], check=False, timeout=60,stdout=subprocess.DEVNULL)
     result['end'] = int(time.time()*1000)
     body=json.dumps(result).encode()

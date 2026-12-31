@@ -201,7 +201,7 @@ async function dispatchConnected(tx: Tx, aws: AwsProvider, { p, instance }: Pool
       region: aws.config.region, gpu: p.gpu, spot: !!p.spot, store, hourlyMicros: p.hourlyMicros,
       demandMicros: p.demandMicros, resumedFrom: resume?.key });
   }
-  const run = aws.prepare(j.id, d, j.input as Record<string, unknown>, j.priority, p, checkpoint, ordinal);
+  const run = aws.prepare(j.id, d, j.input as Record<string, unknown>, j.priority, p, checkpoint, ordinal, options.command);
   // Each recovery dispatch has its own durable Step Functions execution and billing segment.
   run.request.RetryStrategy = { Attempts: checkpoint ? 1 : 3 };
   if (ordinal > 1) await tx.delete(batchRuns).where(eq(batchRuns.jobId, j.id));

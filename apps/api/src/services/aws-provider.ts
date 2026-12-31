@@ -31,7 +31,7 @@ export interface ComputeProvider {
   submit(run: Run): Promise<DispatchResult>;
   status(id: string): Promise<JobDetail>;
   cancel(id: string): Promise<void>;
-  logs(stream: string): Promise<string>;
+  logs(stream: string, limit?:number): Promise<string>;
 }
 const states: Record<JobStatus, JobState> = {
   SUBMITTED: 'queued', PENDING: 'queued', RUNNABLE: 'queued', STARTING: 'queued',
@@ -74,13 +74,13 @@ export class AwsProvider implements ComputeProvider {
     return match;
   }
 
-  prepare(id: string, d: Deployment, input: Record<string, unknown>, priority: number, chosen = this.selectPool(d),checkpoint?:WorkerCheckpoint,ordinal=1) {
+  prepare(id: string, d: Deployment, input: Record<string, unknown>, priority: number, chosen = this.selectPool(d),checkpoint?:WorkerCheckpoint,ordinal=1, command?: string[]) {
     const callbackToken = randomUUID();
     const env = {
       SCOPE_JOB_ID: id, SCOPE_ORG_ID: d.orgId, SCOPE_GPU_TYPE: chosen.gpu, SCOPE_GPU_COUNT: String(d.gpuCount),
       SCOPE_REGISTRY: this.config.registry, SCOPE_JOB_INPUT: JSON.stringify(input),
       ...(checkpoint ? {SCOPE_CHECKPOINT:JSON.stringify(checkpoint)} : {}),
-      SCOPE_DEPLOYMENT: JSON.stringify({ id: d.id, containerImage: d.containerImage, envVars: d.envVars, timeoutSeconds: d.timeoutSeconds }),
+      SCOPE_DEPLOYMENT: JSON.stringify({ id: d.id, containerImage: d.containerImage, command, envVars: d.envVars, timeoutSeconds: d.timeoutSeconds }),
       ...(this.callbackOrigin ? { SCOPE_CALLBACK_URL: new URL('/v1/jobs/job_' + id + '/batch-completion', this.callbackOrigin).href,
         SCOPE_CALLBACK_TOKEN: callbackToken } : { SCOPE_CALLBACK_ENDPOINT: this.config.callbackEndpoint, SCOPE_CALLBACK_TOKEN: callbackToken }),
     };
@@ -134,9 +134,9 @@ export class AwsProvider implements ComputeProvider {
       return { messages: [], token };
     }
   }
-  async logs(stream: string) {
+  async logs(stream: string, limit = 20) {
     const page = await this.cloudwatch.send(new GetLogEventsCommand({ logGroupName: this.config.logGroup,
-      logStreamName: stream, startFromHead: false, limit: 20 }));
+      logStreamName: stream, startFromHead: false, limit }));
     return (page.events ?? []).map(e => e.message).join('\n').replaceAll('\0', '').slice(-2000);
   }
   async artifact(key: string) {
