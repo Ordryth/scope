@@ -15,6 +15,7 @@ import { registerJobs } from './jobs.js';
 import { registerPricing } from './pricing.js';
 import { registerUsage } from './usage.js';
 import { registerDashboard } from './dashboard.js';
+import { registerDesktop } from './desktop/index.js';
 import type { Market } from '../market/config.js';
 
 export interface Services { db: Database; queue: ReturnType<typeof createJobQueue>; rateLimitRedis?: Redis; aws?: AwsProvider; market?: Market }
@@ -43,4 +44,5 @@ export async function registerRoutes(app: FastifyInstance, services: Services) {
   registerGpuPreferences(app, services.db);
   registerGpuRouting(app, services.db);
   registerDashboard(app, services.db);
+  registerDesktop(app, services.db);
 }
