@@ -12,6 +12,7 @@ export const organizations = pgTable('organizations', {
   id: id(),
   name: varchar('name', { length: 255 }).notNull(),
   plan: varchar('plan', { length: 50, enum: ['free', 'pro', 'enterprise'] }).default('free').notNull(),
+  gpuPreferences: jsonb('gpu_preferences').$type<Record<string, unknown>>(),
   requiresConnection: boolean('requires_connection').default(false).notNull(),
   credits: integer('credits').default(0).notNull(),
   createdAt: time('created_at').defaultNow().notNull(),
@@ -256,6 +257,7 @@ export const poolInventory = pgTable('pool_inventory', {
 export const runnerTasks = pgTable('runner_tasks', {
   jobId: uuid('job_id').primaryKey().references(() => jobs.id, { onDelete: 'cascade' }),
   connectionId: uuid('connection_id').notNull().references(() => cloudConnections.id),
+  logTail: text('log_tail'),
   spec: jsonb('spec').notNull(),
   cancelRequested: boolean('cancel_requested').default(false).notNull(),
   downloadPending: boolean('download_pending').default(false).notNull(),
@@ -264,6 +266,7 @@ export const runnerTasks = pgTable('runner_tasks', {
 
 export const cloudRuns = pgTable('cloud_runs', {
   jobId: uuid('job_id').primaryKey().references(() => jobs.id, { onDelete: 'cascade' }),
+  logTail: text('log_tail'),
   poolId: text('pool_id').notNull(), spec: jsonb('spec').notNull(), remoteId: text('remote_id'),
   dispatchAt: time('dispatch_at'), cancelRequested: boolean('cancel_requested').default(false).notNull(),
   nextPollAt: time('next_poll_at').defaultNow(),
