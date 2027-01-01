@@ -49,12 +49,11 @@ test('the homepage opens when browser storage is blocked', async ({ page }) => {
 test('a visitor reaches the marketplace and pricing without a workspace', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/start');
-  await page.getByRole('link', { name: 'Browse GPUs' }).click();
+  await page.getByRole('link', { name: 'Browse GPU marketplace' }).click();
   await expect(page).toHaveURL(/\/gpus$/);
   await expect(page.getByRole('heading', { name: 'GPU marketplace' })).toBeVisible();
-  await page.keyboard.press('Control+k');
-  await page.getByLabel('Search dashboard pages').fill('calculator');
-  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Open navigation' }).press('Enter');
+  await page.getByRole('link', { name: 'Pricing', exact: true }).press('Enter');
   await expect(page).toHaveURL(/\/pricing$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -125,8 +124,10 @@ test('workspace shortcuts create an operator key and preview an on-demand submis
     return route.fulfill({ json });
   });
   await page.goto('/');
-  await page.getByRole('link', { name: 'Open workspace' }).click();
-  await page.getByRole('link', { name: /Connect the CLI/ }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  await page.getByRole('button', { name: 'Find a page' }).click();
+  await page.getByLabel('Search dashboard pages').fill('Connect the CLI');
+  await page.getByLabel('Search dashboard pages').press('Enter');
   await expect(page.getByText('org_demo', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Create a job-runner key' }).click();
   const dialog = page.getByRole('dialog');

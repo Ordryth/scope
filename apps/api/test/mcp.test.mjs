@@ -15,7 +15,15 @@ test('remote MCP challenges, validates resource-bound tokens and scopes tool cal
     const {publicKey, privateKey} = await generateKeyPair('RS256');
     const key = {...await exportJWK(publicKey), kid:'key', alg:'RS256'};
     vi.stubGlobal('fetch', async () => globalThis.Response.json({keys:[key]}));
-    const db = { select: () => ({ from: () => ({ where: () => ({limit: async () => [{id:'person',orgId:'their-org'}]}) }) }) };
+    const member = { id: 'person', orgId: 'their-org', role: 'owner', accountId: null };
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({ limit: async () => [member] }),
+          innerJoin: () => ({ where: async () => [member] }),
+        }),
+      }),
+    };
     app.register(async mcp => registerMcp(mcp,db));
     app.get('/v1/cloud-connections',{onRequest:authorize(db,'jobs:read')},async req => ({
       connections:[{id:req.orgId,name:req.userId,provider:'aws',status:'verified'}],

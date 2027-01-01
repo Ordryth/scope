@@ -38,7 +38,7 @@ export default function Home({ signedIn }: { signedIn: boolean }) {
         </div>
       </section>
       <footer className={styles.footer}>
-        <Link href="/setup/cli">CLI</Link>
+        <Link href="/setup/cli">Install the CLI</Link>
         <Link href="/setup/mcp">MCP</Link>
         <a href={brand.links[1].url}>GitHub</a>
       </footer>
