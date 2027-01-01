@@ -1,0 +1,132 @@
+.setup,
+.session,
+.catalog {
+  margin-bottom: 20px;
+  padding: 20px;
+}
+
+.setup {
+  max-width: 560px;
+}
+
+.setup h2,
+.session h2,
+.catalog h2,
+.access h3 {
+  margin: 0;
+}
+
+.form,
+.form label {
+  display: grid;
+  gap: 8px;
+}
+
+.form {
+  margin-top: 16px;
+  gap: 14px;
+}
+
+.form a,
+.access a {
+  width: fit-content;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.stop {
+  color: #982626;
+  border-color: #e7bcbc;
+}
+
+.status {
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: #f0f2f5;
+  color: #39404d;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.status[data-status='running'] {
+  background: #e4f4e9;
+  color: #205c36;
+}
+
+.status[data-status='starting'],
+.status[data-status='stopping'] {
+  background: #fff2d6;
+  color: #735000;
+}
+
+.status[data-status='failed'] {
+  background: #fae6e6;
+  color: #8d2929;
+}
+
+.metrics,
+.access {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 14px;
+  margin: 16px 0;
+}
+
+.metrics div,
+.access div {
+  min-width: 0;
+}
+
+.metrics dd {
+  margin: 6px 0 0;
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.access > div {
+  border: 1px solid #e2e5e9;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.access h3 {
+  margin-bottom: 10px;
+}
+
+.access details {
+  margin-top: 12px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: 11px 14px 11px 0;
+  border-bottom: 1px solid #e2e5e9;
+  font-variant-numeric: tabular-nums;
+}
+
+.offerDetail {
+  display: block;
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.caption {
+  margin-bottom: 0;
+  font-size: 0.875rem;
+}

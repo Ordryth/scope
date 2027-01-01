@@ -10,7 +10,7 @@ Open an issue to discuss substantial design changes. For a code change, create a
 
 ## Check your changes
 
-Run these from the repository root with a migrated, disposable PostgreSQL database and Redis instance. Point `DATABASE_URL` and `REDIS_URL` in your local `.env` at those services. The last command loads both URLs so the integration tests run.
+Run these from the repository root with a migrated and seeded disposable PostgreSQL database and Redis instance. Point `DATABASE_URL` and `REDIS_URL` in your local `.env` at those services. The last command loads both URLs so the integration tests run.
 
 ```sh
 pnpm lint
@@ -22,6 +22,12 @@ pnpm exec dotenv -e .env -- pnpm test
 For dashboard interactions, run `pnpm --filter @scope/dashboard test:e2e`. For changes to Docker job execution, run `pnpm --filter @scope/worker test:docker`. The [frontend guide](apps/frontend/README.md) lists browser setup and test credentials.
 
 Include a regression test for behavior changes. Commit the root pnpm lockfile when dependencies change. For a database schema change, run `pnpm db:generate` and include the generated migration.
+
+## Change a cloud provider
+
+The paired runner keeps cloud API calls in one adapter per provider. Each adapter launches a workload, observes its state and releases its resources. The dispatcher handles missing resources and recognizes the provider's specific response to a replayed create. AWS Batch uses a separate IAM role and Step Functions dispatch path. [Paired adapters](apps/api/src/market/providers) · [Dispatcher](apps/api/src/market/executors.ts) · [AWS provider](apps/api/src/services/aws-provider.ts)
+
+Keep the provider's credentials on the runner. The public heartbeat carries its GPU shape, price and approved image digests. When changing this payload, check that existing runner configurations still parse. The hosted integration suite exercises all five paired providers from registration through output download. Provider lifecycle tests cover cloud-specific behavior with fixtures. [Heartbeat contract](apps/api/src/services/runner-profile.ts) · [Integration tests](apps/api/test/hosted.integration.test.mjs)
 
 ## Open a pull request
 

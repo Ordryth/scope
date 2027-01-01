@@ -10,7 +10,9 @@ import {
 } from '@aws-sdk/client-ecs';
 import { quotaCheck } from '../services/connections.js';
 import { poolInventory, type Database } from '@scope/db';
-import { azurePoolCapacity, gcpToken, kubectl } from './executors.js';
+import { azurePoolCapacity } from './providers/azure.js';
+import { gcpToken } from './providers/gcp.js';
+import { kubectl } from './providers/coreweave.js';
 import { json } from './feeds.js';
 import { awsInstance, type Market, type RemotePool } from './config.js';
 

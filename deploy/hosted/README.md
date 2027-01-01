@@ -31,6 +31,8 @@ For Google Cloud prices, enable the Cloud Billing API in the Google Cloud projec
 
 ## Release access
 
+For GPU Desktop releases, drain legacy sessions before running migration 0018. Configure the hosted `desktop` Terraform variable and deploy compatible worker and template images. [Desktop control plane setup](../desktop/README.md#control-plane-setup)
+
 Configure an AWS CLI profile for your IAM Identity Center release permission set with `aws configure sso --profile scope-release`. Start each release with `aws sso login --profile scope-release`. Set `AWS_PROFILE` for the ECR and Terraform commands above with `export AWS_PROFILE=scope-release` in a POSIX shell or `$env:AWS_PROFILE = 'scope-release'` in PowerShell. Verify the account and assumed role with `aws sts get-caller-identity` before applying a plan.
 
 For image releases, scope ECR pushes to the API and dashboard repositories, ECS registration and service updates to the hosted stack, and role passing to the two task roles for ECS. Terraform also needs refresh reads and access to its private state and lock. Grant infrastructure administration through a separate permission set. Terraform retains previous ECS task definitions for rollback. An infrastructure administrator can deregister unused revisions after checking running services and rollback targets.

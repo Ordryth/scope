@@ -71,6 +71,17 @@ def run():
     from docker.types import DeviceRequest, LogConfig
 
     env = os.environ
+    if "SCOPE_DESKTOP_IMAGE" in env:
+        devices = inventory()
+        if len(devices) != int(env["SCOPE_GPU_COUNT"]) or any(k != env["SCOPE_GPU_TYPE"] for _, k in devices):
+            raise ValueError("Assigned desktop GPU differs from the selected pool")
+        env["SCOPE_DESKTOP_ID"] = env["AWS_BATCH_JOB_ID"]
+        image = env["SCOPE_DESKTOP_IMAGE"]
+        if image.startswith(env["SCOPE_REGISTRY"] + "/"):
+            client = docker.from_env()
+            try: pull(client, image, env["SCOPE_REGISTRY"], boto3)
+            finally: client.close()
+        os.execv("/bin/bash", ["bash", "/opt/scope/desktop.sh"])
     job = env["SCOPE_JOB_ID"]
     attempt = env["AWS_BATCH_JOB_ATTEMPT"]
     batch_id = env["AWS_BATCH_JOB_ID"]

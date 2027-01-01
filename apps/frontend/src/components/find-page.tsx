@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 
 import { Search, ArrowRight } from 'lucide-react';
 import { Modal } from './ui';
+import { hostedSession } from '../lib/api';
 const destinations = [
   ['Overview', '/overview', 'workspace dashboard'],
   ['Jobs', '/jobs', 'logs status cancel result download history'],
@@ -18,13 +19,13 @@ const destinations = [
     '/settings/cloud-connections',
     'aws azure google gcp coreweave lambda billing account',
   ],
-  ['Run your first GPU job', '/setup/first-job', 'cuda example AWS A10G'],
+  ['Run your first GPU job', '/setup/first-job', 'cuda example AWS Google Cloud Azure CoreWeave Lambda RunPod'],
   ['Cloud setup guides', '/setup/cloud', 'runner download troubleshooting aws gcp azure coreweave lambda'],
   ['Connect the CLI', '/setup/cli', 'install download terminal laptop login whoami runner key'],
   ['Connect Claude or ChatGPT', '/setup/mcp', 'assistant MCP browser desktop plugins'],
   ['Settings', '/settings', 'organization notification preferences'],
 ];
-export function FindPage({ signedIn }: { signedIn: boolean }) {
+export function FindPage({ signedIn, role }: { signedIn: boolean; role?: string }) {
   const [open, setOpen] = useState(false),
     [text, setText] = useState(''),
     navigate = useRouter().push;
@@ -44,12 +45,21 @@ export function FindPage({ signedIn }: { signedIn: boolean }) {
     return () => window.removeEventListener('keydown', toggle);
   }, []);
   const pages = signedIn
-    ? destinations
+    ? [...(hostedSession ? [
+      ['Connected marketplace', '/marketplace', 'gpu compare cloud prices'],
+      ['Start GPU', '/start', 'launch ssh desktop jupyter'],
+      ['GPU sessions', '/runpod', 'active sessions stop'],
+      ['Connect providers', '/connect', 'credentials cloud account'],
+      ['Team', '/team', 'members invite workspace spending limit'],
+    ] : []), ...destinations]
     : [
         ...destinations.filter(([, path]) => ['/gpus', '/pricing', '/setup/cli', '/setup/cloud', '/setup/mcp'].includes(path)),
         ['Sign in to workspace', '/login', 'account login'],
       ];
-  const rows = pages.filter(([name, , keywords]) =>
+  const restricted = role === 'viewer' || role === 'member';
+  const rows = pages.filter(([name, path, keywords]) =>
+    !(restricted && ['/connect', '/usage', '/settings#api-keys', '/settings/cloud-connections'].includes(path)) &&
+    !(role === 'viewer' && ['/start', '/deployments?create=1', '/setup/first-job'].includes(path)) &&
     (name + ' ' + keywords).toLowerCase().includes(text.trim().toLowerCase()),
   );
   function go(path: string) {

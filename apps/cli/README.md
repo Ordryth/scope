@@ -82,7 +82,7 @@ Spot requests require platform support. The current AWS dev provider returns an 
 
 ## Credentials and automation
 
-For an interactive Linux workspace, run `scope desktop offers` and choose a connection. For example, `scope desktop start --connection CONNECTION_ID --gpu A10G --template base --hours 1` opens the browser when the display is ready. Use `scope desktop status` to find the session again and `scope desktop stop SESSION_ID` to release it. [Desktop setup and file export](../../deploy/desktop/README.md)
+For an interactive Linux workspace, run `scope desktop gpus` and choose a connection. For example, `scope desktop start --connection CONNECTION_ID --gpu A10G --template base --hours 1` opens the browser when the display is ready. Use `scope desktop status` to find the session again and `scope desktop stop SESSION_ID` to release it. [Desktop setup and file export](../../deploy/desktop/README.md)
 
 Login masks interactive input, validates the key and saves it in `~/.scope/config.json`. The file is created with owner-only permissions on POSIX. Windows uses the profile directory's ACLs. A saved key is scoped to its API origin. Config output omits credentials. For CI, use `SCOPE_API_URL` and `SCOPE_API_KEY`, or provide the key on standard input to `scope login`. Logout clears saved credentials; environment variables belong to the calling shell.
 

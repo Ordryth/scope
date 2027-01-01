@@ -1,16 +1,29 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, lt, sql } from 'drizzle-orm';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { and, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
-import { browserSessions, loginFlows, organizations, users, type Database } from '@scope/db';
+import { browserSessions, loginFlows, organizations, passwordCredentials, users, type Database } from '@scope/db';
 import { ApiError } from '@scope/shared';
+import { validate } from '../middleware/validate.js';
 
 const sessionName = '__Host-scope-session';
 const flowName = '__Host-scope-login';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const cookie = (name: string, value: string, age: number) =>
   name + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
+const passwordMode = () => process.env.SCOPE_PASSWORD_AUTH === 'true' && !process.env.SCOPE_OIDC_ISSUER;
+const localPasswordMode = () => passwordMode() && process.env.NODE_ENV !== 'production' &&
+  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(process.env.SCOPE_PUBLIC_ORIGIN ?? '');
+const browserCookieName = () => localPasswordMode() ? 'scope-dev-session' : sessionName;
+const browserCookie = (value: string, age: number) => {
+  const header = cookie(browserCookieName(), value, age);
+  return localPasswordMode() ? header.replace('; Secure', '') : header;
+};
+function requireOrigin(req: FastifyRequest) {
+  if (!process.env.SCOPE_PUBLIC_ORIGIN || req.headers.origin !== process.env.SCOPE_PUBLIC_ORIGIN)
+    throw new ApiError('FORBIDDEN', 'Workspace origin mismatch');
+}
 function readCookie(req: FastifyRequest, name: string) {
   return req.headers.cookie
     ?.split(';')
@@ -19,21 +32,93 @@ function readCookie(req: FastifyRequest, name: string) {
     ?.slice(name.length + 1);
 }
 export async function sessionUser(db: Database, req: FastifyRequest) {
-  const token = readCookie(req, sessionName);
-  if (!token || !process.env.SCOPE_OIDC_ISSUER) return;
-  if (
-    !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
-    req.headers.origin !== process.env.SCOPE_PUBLIC_ORIGIN
-  )
-    throw new ApiError('FORBIDDEN', 'Workspace origin mismatch');
+  if (!process.env.SCOPE_OIDC_ISSUER && !passwordMode()) return;
+  const token = readCookie(req, browserCookieName());
+  if (!token) return;
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) requireOrigin(req);
   const [record] = await db
     .select({ user: users })
     .from(browserSessions)
     .innerJoin(users, eq(users.id, browserSessions.userId))
-    .where(and(eq(browserSessions.digest, hash(token)), gt(browserSessions.expiresAt, sql`now()`)));
+    .innerJoin(organizations, eq(organizations.id, users.orgId))
+    .where(and(eq(browserSessions.digest, hash(token)), gt(browserSessions.expiresAt, sql`now()`),
+      isNull(users.removedAt), isNull(organizations.archivedAt)));
+  const workspace = req.headers['x-scope-workspace'];
+  if (record && workspace && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+      workspace !== 'org_' + record.user.orgId)
+    throw new ApiError('CONFLICT', 'The active workspace changed. Reload before continuing.');
   return record?.user;
 }
+
+export function browserDigest(request: FastifyRequest) {
+  const token = readCookie(request, browserCookieName());
+  return token ? hash(token) : undefined;
+}
+
+function derive(password: string, salt: Buffer) {
+  return new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
+      (error, result) => error ? reject(error) : resolve(result));
+  });
+}
+const credentials = z.object({
+  email: z.string().trim().email().max(255).transform(value => value.toLowerCase()),
+  password: z.string().min(12).max(128),
+});
+
+function registerPasswordIdentity(app: FastifyInstance, db: Database) {
+  const configuredOrigin = process.env.SCOPE_PUBLIC_ORIGIN;
+  const origin = new URL(configuredOrigin ?? '');
+  if (origin.origin !== configuredOrigin || (origin.protocol !== 'https:' && !localPasswordMode()))
+    throw Error('Password sign-in requires an HTTPS origin or a local development origin');
+
+  async function issueSession(userId: string) {
+    const token = randomBytes(32).toString('base64url');
+    await db.delete(browserSessions).where(lt(browserSessions.expiresAt, sql`now()`));
+    await db.insert(browserSessions).values({
+      digest: hash(token), userId, expiresAt: new Date(Date.now() + 8 * 3600000),
+    });
+    return browserCookie(token, 28800);
+  }
+
+  app.post('/auth/signup', { config: { rateLimit: { max: 5 } } }, async (r, reply) => {
+    requireOrigin(r);
+    const { email, password, name } = validate(credentials.extend({
+      name: z.string().trim().min(1).max(255).optional(),
+    }), r.body);
+    const salt = randomBytes(16);
+    const verifier = salt.toString('hex') + ':' + (await derive(password, salt)).toString('hex');
+    const userId = await db.transaction(async tx => {
+      const [org] = await tx.insert(organizations).values({ name: email, requiresConnection: true }).returning();
+      const [user] = await tx.insert(users).values({ orgId: org!.id, email, name, role: 'owner' }).returning();
+      await tx.insert(passwordCredentials).values({ userId: user!.id, verifier });
+      return user!.id;
+    });
+    return reply.header('Set-Cookie', await issueSession(userId)).code(201).send({ email });
+  });
+  app.post('/auth/login', { config: { rateLimit: { max: 10 } } }, async (r, reply) => {
+    requireOrigin(r);
+    const { email, password } = validate(credentials, r.body);
+    const [record] = await db.select().from(passwordCredentials)
+      .innerJoin(users, eq(passwordCredentials.userId, users.id)).where(eq(users.email, email));
+    const [salt, expected] = (record?.password_credentials.verifier ?? '0'.repeat(32) + ':' + '0'.repeat(128)).split(':');
+    const actual = await derive(password, Buffer.from(salt!, 'hex'));
+    const matches = timingSafeEqual(actual, Buffer.from(expected!, 'hex'));
+    if (!record || !matches) throw new ApiError('UNAUTHORIZED', 'Invalid email or password');
+    return reply.header('Set-Cookie', await issueSession(record.users.id)).send({ email });
+  });
+}
+
 export function registerIdentity(app: FastifyInstance, db: Database) {
+  if (passwordMode() || process.env.SCOPE_OIDC_ISSUER) {
+    app.post('/auth/logout', async (r, reply) => {
+      requireOrigin(r);
+      const token = readCookie(r, browserCookieName());
+      if (token) await db.delete(browserSessions).where(eq(browserSessions.digest, hash(token)));
+      return reply.header('Set-Cookie', browserCookie('', 0)).code(204).send();
+    });
+  }
+  if (passwordMode()) return registerPasswordIdentity(app, db);
   if (!process.env.SCOPE_OIDC_ISSUER) return;
   const issuer = new URL(process.env.SCOPE_OIDC_ISSUER);
   const origin = new URL(process.env.SCOPE_PUBLIC_ORIGIN ?? '');
@@ -112,7 +197,7 @@ export function registerIdentity(app: FastifyInstance, db: Database) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${subject},0))`);
       let [u] = await tx.select().from(users).where(eq(users.identitySubject, subject));
       if (!u) {
-        if ((await tx.select({ id: users.id }).from(users).where(eq(users.email, email))).length)
+        if ((await tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), isNull(users.accountId)))).length)
           throw new ApiError(
             'CONFLICT',
             'This email belongs to another identity. Contact your administrator.',
@@ -133,14 +218,5 @@ export function registerIdentity(app: FastifyInstance, db: Database) {
     return reply
       .header('Set-Cookie', [cookie(flowName, '', 0), cookie(sessionName, token, 28800)])
       .redirect(flow.returnTo);
-  });
-  app.post('/auth/logout', async (r, reply) => {
-    if (r.headers.origin !== origin.origin) throw new ApiError('FORBIDDEN', 'Workspace origin mismatch');
-    const token = readCookie(r, sessionName);
-    if (token) await db.delete(browserSessions).where(eq(browserSessions.digest, hash(token)));
-    return reply
-      .header('Set-Cookie', cookie(sessionName, '', 0))
-      .code(204)
-      .send();
   });
 }

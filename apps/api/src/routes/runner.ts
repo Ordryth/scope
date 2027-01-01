@@ -5,8 +5,10 @@ import { z } from 'zod';
 import { cloudConnections, finishJob, jobs, runnerTasks, type Database } from '@scope/db';
 import { ApiError } from '@scope/shared';
 import { validate } from '../middleware/validate.js';
-import { runnerProfile } from '../services/runner-jobs.js';
+import { hasApprovedExample, runnerProfile } from '../services/runner-profile.js';
+import { desktopTasks, desktopUpdate, updateRunnerDesktop } from '../services/desktop-runner.js';
 import { runSpec } from '../market/launcher.js';
+import { sshTasks, sshUpdate, updateSshWorkstation } from '../services/ssh-workstations.js';
 
 const progress = z.object({status:z.enum(['queued','running','completed','failed','cancelled']),
   logs:z.string().max(65536).optional(), gpuMs:z.string().regex(/^\d{1,18}$/).default('0'), error:z.string().max(1000).optional()}).strict();
@@ -28,6 +30,7 @@ export function registerRunnerProtocol(app:FastifyInstance,db:Database) {
   app.post('/runners/:id/poll',async req=>{
     const c=await identity(req);
     const {ready,instance,...profile}=validate(runnerProfile.extend({ready:z.boolean(),instance:z.string().uuid()}),req.body);
+    if (!hasApprovedExample(profile)) throw new ApiError('BAD_REQUEST', 'firstJobImage must also be listed in trustedImages.');
     const existing=c.runnerProfile as {instance?:string}|null;
     if(existing?.instance && existing.instance!==instance)throw new ApiError('CONFLICT','Restore the original runner database or pair a new connection');
     if(profile.region!==c.region || profile.provider!==c.provider) throw new ApiError('CONFLICT','Runner provider or region differs from the connection');
@@ -44,7 +47,17 @@ export function registerRunnerProtocol(app:FastifyInstance,db:Database) {
     if(first.length)await tx.update(jobs).set({providerState:'RECEIVED_BY_RUNNER'}).where(and(inArray(jobs.id,first),eq(jobs.providerState,'WAITING_FOR_RUNNER')));
     return tasks;
     });
-    return {tasks:rows};
+    return {tasks:rows, desktops:await desktopTasks(db,c), workstations:await sshTasks(db,c)};
+  });
+  app.post('/runners/:id/desktops/:desktopId',async req=>{
+    const c=await identity(req);
+    const {desktopId}=validate(z.object({desktopId:z.string().uuid()}),req.params);
+    return updateRunnerDesktop(db,c,desktopId,validate(desktopUpdate,req.body));
+  });
+  app.post('/runners/:id/workstations/:workstationId',async req=>{
+    const c=await identity(req);
+    const {workstationId}=validate(z.object({workstationId:z.string().uuid()}),req.params);
+    return updateSshWorkstation(db,c,workstationId,validate(sshUpdate,req.body));
   });
   app.post('/runners/:id/jobs/:jobId',async(req,reply)=>{
     const c=await identity(req);

@@ -3,7 +3,9 @@ import { cloudRuns, finishJob, jobs, type Database } from '@scope/db';
 import { z } from 'zod';
 import { artifactSize, artifactUrl } from './artifacts.js';
 import { type RemotePool } from './config.js';
-import { HttpError, kubectl, launch, observe, release } from './executors.js';
+import { launch, observe, release } from './executors.js';
+import { HttpError } from './providers/contract.js';
+import { kubectl } from './providers/coreweave.js';
 import { objectKey, runSpec } from './launcher.js';
 import { interrupted } from './scheduler.js';
 

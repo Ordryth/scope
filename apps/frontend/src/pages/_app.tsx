@@ -12,7 +12,7 @@ export default function Application({ Component, pageProps, router }: AppProps) 
         <link rel="icon" type="image/png" sizes="64x64" href="/scope-icon.png?v=1f3f8e2725" />
       </Head>
       <PageMetadata route={router.pathname} gpu={pageProps.initialDetail} />
-      {['/404', '/500', '/_error'].includes(router.pathname)
+      {['/404', '/500', '/_error', '/desktop/view/[sessionId]'].includes(router.pathname)
         ? <Component {...pageProps} />
         : <Dashboard>{session => <Component {...pageProps} {...session} />}</Dashboard>}
     </>

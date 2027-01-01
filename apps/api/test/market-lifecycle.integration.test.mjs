@@ -73,7 +73,7 @@ describe.skipIf(!process.env.DATABASE_URL)('marketplace HTTP to cloud settlement
       .returning();
     await db
       .insert(apiKeys)
-      .values({ orgId: org.id, keyHash: createHash('sha256').update(token).digest('hex'), scopes: ['*'] });
+      .values({ orgId: org.id, keyPrefix: token.slice(0, 10), keyHash: createHash('sha256').update(token).digest('hex'), scopes: ['*'] });
     await db.insert(gpuOffers).values({
       id: offerId,
       provider: pool.provider,

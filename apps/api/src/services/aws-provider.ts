@@ -7,6 +7,7 @@ import { DescribeExecutionCommand, SFNClient, StartExecutionCommand } from '@aws
 import { ReceiveMessageCommand, DeleteMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { GetObjectCommand, HeadObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { desktopConfig } from '@scope/desktop';
 import { z } from 'zod';
 import { ApiError } from '@scope/shared';
 import type { JobState } from '@scope/core';
@@ -21,6 +22,7 @@ export const configSchema = z.object({ region: z.string(), registry: z.string(),
   callbackQueue: z.string().url(), callbackEndpoint: z.string().url(),
   spotCheckpointRecovery: z.boolean().optional(),
   firstJobImage:z.string().max(512).regex(/^[^\s@]+@sha256:[a-f0-9]{64}$/).nullish(),
+  desktop: desktopConfig.optional(),
   trustedImages:z.array(z.string()).optional(),
   pools: z.array(pool).nonempty() });
 type Config = z.infer<typeof configSchema>;
@@ -99,22 +101,32 @@ export class AwsProvider implements ComputeProvider {
 
   // Standard workflows persist the non-idempotent Batch SubmitJob response, including
   // across a crash between remote acceptance and our database transaction committing.
-  async submit(run: Run): Promise<DispatchResult> {
-    const remoteName=(run.request as {JobName?:string}).JobName;
-    const name = remoteName?.startsWith('scope-') ? 'job-'+remoteName.slice(6) : 'job-'+run.jobId;
-    const arn = run.dispatchArn.replace(':stateMachine:', ':execution:') + ':' + name;
+  private dispatchName(run: Pick<Run,'jobId'|'request'>) {
+    const remote=(run.request as {JobName?:string}).JobName;
+    return remote?.startsWith('scope-') ? 'job-'+remote.slice(6) : 'job-'+run.jobId;
+  }
+
+  async lookupDispatch(run: Pick<Run,'jobId'|'request'|'dispatchArn'>):Promise<DispatchResult|null> {
+    const arn=run.dispatchArn.replace(':stateMachine:', ':execution:')+':'+this.dispatchName(run);
     let execution;
     try { execution = await this.sfn.send(new DescribeExecutionCommand({ executionArn: arn })); }
     catch (error) {
-      if (!(error instanceof Error) || error.name !== 'ExecutionDoesNotExist') throw error;
-      try {
-        await this.sfn.send(new StartExecutionCommand({ stateMachineArn: run.dispatchArn, name, input: JSON.stringify(run.request) }));
-      } catch (err) { if (!(err instanceof Error) || err.name !== 'ExecutionAlreadyExists') throw err; }
-      return;
+      if (error instanceof Error && error.name === 'ExecutionDoesNotExist') return null;
+      throw error;
     }
     if (execution.status === 'RUNNING') return;
     if (execution.status !== 'SUCCEEDED') return { error: ('Batch submission failed: ' + (execution.cause ?? execution.error ?? execution.status)).replaceAll('\x00', '').slice(0, 2000) };
-    return { id: z.object({ JobId: z.string().uuid() }).parse(JSON.parse(execution.output!)).JobId };
+    return {id:z.object({JobId:z.string().uuid()}).parse(JSON.parse(execution.output!)).JobId};
+  }
+
+  async submit(run: Pick<Run,'jobId'|'request'|'dispatchArn'>):Promise<DispatchResult> {
+    const result=await this.lookupDispatch(run);
+    if(result!==null)return result;
+    try {
+      await this.sfn.send(new StartExecutionCommand({stateMachineArn:run.dispatchArn,name:this.dispatchName(run),input:JSON.stringify(run.request)}));
+    } catch(error) {
+      if (!(error instanceof Error) || error.name!=='ExecutionAlreadyExists')throw error;
+    }
   }
   async status(id: string) {
     const response = await this.batch.send(new DescribeJobsCommand({ jobs: [id] }));

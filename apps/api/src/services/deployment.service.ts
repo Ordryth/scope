@@ -26,11 +26,18 @@ export async function findDeployment(db: Database, orgId: string, id: string) {
 
 // User-created slugs contain only letters, digits and hyphens.
 const examplePrefix = 'scope:first-job:';
-export async function prepareFirstDeployment(db: Database, orgId: string, image: string) {
-  const slug = examplePrefix + createHash('sha256').update(image).digest('hex');
+export function isFirstDeployment(deployment: Pick<typeof deployments.$inferSelect, 'slug'>) {
+  return deployment.slug.startsWith(examplePrefix);
+}
+
+type Gpu = Exclude<typeof deployments.$inferSelect.gpuType, 'auto' | null>;
+export async function prepareFirstDeployment(db: Database, orgId: string, image: string, gpu: Gpu = 'a10g', cards = 1) {
+  // Preserve the original single-A10G example in existing workspaces.
+  const identity = gpu === 'a10g' && cards === 1 ? image : JSON.stringify([image, gpu, cards]);
+  const slug = examplePrefix + createHash('sha256').update(identity).digest('hex');
   return db.transaction(async tx => {
     const [created] = await tx.insert(deployments).values({
-      orgId, slug, name: 'CUDA memory check (A10G)', containerImage: image, gpuType: 'a10g', gpuCount: 1,
+      orgId, slug, name: `CUDA memory check (${cards > 1 ? cards + ' x ' : ''}${gpu.toUpperCase()})`, containerImage: image, gpuType: gpu, gpuCount: cards,
       timeoutSeconds: 120, minWorkers: 0, maxWorkers: 1,
     }).onConflictDoNothing().returning({ id: deployments.id });
     if (created) return 'dep_' + created.id;
@@ -65,7 +72,7 @@ export function deploymentService(db: Database) {
         if (!current) throw new ApiError('NOT_FOUND', 'Deployment not found');
         if (current.slug.startsWith('gpu-job:') && body.status !== 'deleted')
           throw new ApiError('CONFLICT','This image run has a fixed specification. Prepare a new image run to change it.');
-        if (current.slug.startsWith(examplePrefix) && body.status !== 'deleted')
+        if (isFirstDeployment(current) && body.status !== 'deleted')
           throw new ApiError('CONFLICT', 'The CUDA example is read-only. Create a deployment to use your own image.');
         const merged = { ...current, ...body };
         if (merged.minWorkers > merged.maxWorkers) throw new ApiError('BAD_REQUEST', 'minWorkers exceeds maxWorkers');

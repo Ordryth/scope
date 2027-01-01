@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').copyFileSync('../worker/gpu/checkpoint.py', 'dist/market/checkpoint.py')\"",
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').copyFileSync('../worker/gpu/checkpoint.py', 'dist/market/checkpoint.py');require('node:fs').copyFileSync('../worker/gpu/desktop.sh','dist/market/desktop.sh')\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "start": "node dist/index.js",

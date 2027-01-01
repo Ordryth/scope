@@ -1,0 +1,46 @@
+.field {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 390px);
+}
+
+.editor {
+  padding: 18px;
+  margin-block: 16px;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+}
+
+.actions,
+.totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.totals {
+  gap: 24px;
+}
+
+.totals dd {
+  margin-left: 0;
+  font-size: 24px;
+}
+
+.progress {
+  display: block;
+  margin-top: 6px;
+  width: 110px;
+}
+
+.role {
+  text-transform: capitalize;
+}
+
+.muted {
+  color: var(--muted);
+}

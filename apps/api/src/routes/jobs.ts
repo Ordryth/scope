@@ -38,7 +38,7 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
   }).strict().refine(singleCursor, 'Choose one cursor');
   app.post('/jobs', write, async (r, reply) => {
     const key = validate(z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/).optional(), r.headers['idempotency-key']);
-    const job = jobResponse.parse(await service.submit(r.orgId, validate(submitRequest, r.body), key));
+    const job = jobResponse.parse(await service.submit(r.orgId, validate(submitRequest, r.body), key, r.userId));
     return reply.code(202).header('Location', '/v1/jobs/' + job.id).send(job);
   });
   app.post('/jobs/estimate', read, async r => {
@@ -55,20 +55,20 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
     }
     return estimateResponse.parse(estimate(d,body.input,aws));
   });
-  app.get('/jobs', read, async r => pageResponse(jobResponse).parse(await service.list(r.orgId, validate(query, r.query))));
+  app.get('/jobs', read, async r => pageResponse(jobResponse).parse(await service.list(r.orgId, validate(query, r.query), r.jobOwnerId)));
   async function history(id:string){
     return db.select({attempt:spotAttempts.ordinal,provider:spotAttempts.provider,region:spotAttempts.region,spot:spotAttempts.spot,
       started:spotAttempts.createdAt,ended:spotAttempts.endedAt,outcome:spotAttempts.outcome,reason:spotAttempts.reason,resumedFrom:spotAttempts.resumedFrom})
       .from(spotAttempts).where(eq(spotAttempts.jobId,uuidPart(id))).orderBy(spotAttempts.ordinal);
   }
   app.get('/jobs/:id',read,async r=>{
-    const job=jobResponse.parse(await service.get(r.orgId,validate(params,r.params).id));
+    const job=jobResponse.parse(await service.get(r.orgId,validate(params,r.params).id,r.jobOwnerId));
     return {...job,attempts:await history(job.id)};
   });
   app.get('/jobs/:id/output', read, async (r, reply) => {
     const {link}=validate(z.object({link:z.literal('1').optional()}),r.query);
     const download=(url:string)=>link ? reply.header('Cache-Control','private, no-store').send({url}) : reply.header('Cache-Control','private, no-store').redirect(url);
-    const job = await service.get(r.orgId, validate(params, r.params).id);
+    const job = await service.get(r.orgId, validate(params, r.params).id, r.jobOwnerId);
     if (!job.outputUrl || job.status !== 'completed') throw new ApiError('NOT_FOUND', 'Job output is unavailable');
     if(job.connectionId && job.providerUsed !== 'aws') {
       const [task]=await db.select().from(runnerTasks).where(eq(runnerTasks.jobId,uuidPart(job.id)));
@@ -98,7 +98,7 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
     return download(httpUrl.parse(job.outputUrl));
   });
   app.get('/jobs/:id/logs', read, async r => {
-    const job = await service.get(r.orgId, validate(params, r.params).id);
+    const job = await service.get(r.orgId, validate(params, r.params).id, r.jobOwnerId);
     if(job.providerUsed!=='aws' && job.placement){
       const [capture] = job.connectionId
         ? await db.select({logs:runnerTasks.logTail}).from(runnerTasks).where(eq(runnerTasks.jobId,uuidPart(job.id)))
@@ -144,5 +144,5 @@ export function registerJobs(app: FastifyInstance, db: Database, queue: ReturnTy
       .where(and(eq(batchRuns.jobId, id), isNotNull(batchRuns.nextPollAt)));
     return reply.code(202).send();
   });
-  app.post('/jobs/:id/cancel', write, async r => jobResponse.parse(await service.cancel(r.orgId, validate(params, r.params).id)));
+  app.post('/jobs/:id/cancel', write, async r => jobResponse.parse(await service.cancel(r.orgId, validate(params, r.params).id, r.jobOwnerId)));
 }

@@ -1,6 +1,6 @@
 variable "customer_trust" {
   description = "Optional hosted principal, workspace external ID and approved model image digests for a customer-owned runner stack."
-  type        = object({ principal = string, external_id = string, trusted_images = list(string), first_job_image = optional(string) })
+  type        = object({ principal = string, external_id = string, trusted_images = list(string), first_job_image = optional(string), desktop_images = optional(map(string), {}) })
   default     = null
   validation {
     condition = var.customer_trust == null ? true : (var.customer_trust.first_job_image == null ? true : (
@@ -15,7 +15,7 @@ resource "aws_ssm_parameter" "runner" {
   name  = "/scope/runner/config"
   type  = "String"
   tier  = "Intelligent-Tiering"
-  value = jsonencode(merge(local.executor_config, { spotCheckpointRecovery = true, trustedImages = var.customer_trust.trusted_images, firstJobImage = var.customer_trust.first_job_image }))
+  value = jsonencode(merge(local.executor_config, { desktop = { images = var.customer_trust.desktop_images, diskGb = 100 }, spotCheckpointRecovery = true, trustedImages = var.customer_trust.trusted_images, firstJobImage = var.customer_trust.first_job_image }))
 }
 resource "aws_iam_role" "customer" {
   count = var.customer_trust == null ? 0 : 1

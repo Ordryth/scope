@@ -9,7 +9,7 @@ import { guides } from '../lib/connections';
 import { guideOrder } from './provider-commands';
 
 const tasks = [
-  { name: 'Run your first GPU job', description: 'Try a CUDA check on AWS', to: '/setup/first-job', icon: Cpu },
+  { name: 'Run your first GPU job', description: 'Try a CUDA check on your cloud GPU', to: '/setup/first-job', icon: Cpu },
   {
     name: 'Deploy a container',
     description: 'Use your own image',
@@ -102,7 +102,7 @@ export function CliSetup({ me }: { me?: Identity }) {
             {guides[id].name}
           </Link>)}
         </nav>
-        <p>Already have a verified AWS connection? Use the CUDA example for your first run.</p>
+        <p>Already have a verified cloud connection? Use the CUDA example for your first run.</p>
         <Link className="link" href="/setup/first-job">Open the first-job walkthrough</Link>
       </section>
     </article>

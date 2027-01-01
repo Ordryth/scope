@@ -1,18 +1,26 @@
+import { initDesktopRecovery, expireLocalDesktops } from './market/desktop-recovery.js';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { cloudRuns, createDatabase, deployments, jobs, organizations } from '@scope/db';
+import { desktopConfig } from '@scope/desktop';
 import { remotePool } from './market/config.js';
 import { artifactUrl } from './market/artifacts.js';
-import { podRate } from './market/runpod.js';
-import { azurePoolCapacity } from './market/executors.js';
+import { podRate } from './market/providers/runpod.js';
+import { azurePoolCapacity, azureDesktopDisk } from './market/providers/azure.js';
+import { kubectl } from './market/providers/coreweave.js';
 import { coreweaveCapacity, gcpCapacity } from './market/inventory.js';
 import { lambdaHeaders, lambdaApi, json } from './market/feeds.js';
 import { pollCloud, type SavedSpec } from './market/lifecycle.js';
 import { objectKey, runSpec } from './market/launcher.js';
-import { runnerProfile, runnerProviders } from './services/runner-jobs.js';
+import { desktopTask } from './services/desktop-runner.js';
+import { syncDesktop } from './market/runner-desktop.js';
+import { hasApprovedExample, runnerProfile, runnerProviders } from './services/runner-profile.js';
+import { sshTask } from './services/ssh-workstations.js';
+import { sshMachineConfig } from './market/ssh-machines.js';
+import { expireSshWorkstations, initSshRecovery, syncSshWorkstation } from './market/runner-ssh.js';
 
 const args = process.argv.slice(2);
 const checkOnly = args[0] === '--check';
@@ -23,13 +31,20 @@ const pair = z.object({origin:z.string().url().startsWith('https://'),connection
 const configFile = read(args[1] ?? 'runner.json');
 if (JSON.stringify(configFile).includes('YOUR_') || configFile?.hourlyMicros == null)
   throw Error('Edit runner.json before starting. Replace YOUR_ placeholders and set hourlyMicros to the USD rate per GPU-hour multiplied by 1,000,000.');
-const config = z.object({pool:remotePool,hourlyMicros:z.number(),vram:z.number(),trustedImages:z.array(z.string())}).parse(configFile);
+const config = z.object({pool:remotePool,hourlyMicros:z.number(),vram:z.number(),desktop:desktopConfig.optional(),
+  workstation:sshMachineConfig.optional(),firstJobImage:runnerProfile.shape.firstJobImage,trustedImages:runnerProfile.shape.trustedImages}).parse(configFile);
 const pool=config.pool;
 if(pool.spot || pool.provider!==pair.provider || pool.region!==pair.region) throw Error('Configure an on-demand pool matching the pairing file.');
+if (config.workstation && config.workstation.provider !== pool.provider) throw Error('Workstation provider must match the pool.');
+// GCP and Kubernetes request the disk when creating a workload. Fixed pools
+// declare their disk size in runner.json.
+let desktop = config.desktop ?? (['gcp','coreweave'].includes(pool.provider) ? {images:{},diskGb:100} : undefined);
 const profile = runnerProfile.parse({provider:pool.provider,region:pool.region,instanceType:pool.instanceType,gpu:pool.gpu,
-  cards:pool.cards,vram:config.vram,hourlyMicros:config.hourlyMicros,trustedImages:config.trustedImages,
+  desktop:pool.provider === 'runpod' ? undefined : desktop, cards:pool.cards,vram:config.vram,hourlyMicros:config.hourlyMicros,trustedImages:config.trustedImages,firstJobImage:config.firstJobImage,
+  workstation:config.workstation && { diskGb:config.workstation.diskGb },
   // Only these public fields are sent to SCOPE.
 });
+if (!hasApprovedExample(profile)) throw Error('firstJobImage must also be listed in trustedImages.');
 const api = new URL('/v1/runners/'+pair.connectionId, pair.origin).href;
 async function post(path:string,body:unknown) {
   const response=await fetch(api+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
@@ -45,9 +60,26 @@ async function checkProvider() {
     return true;
   }
   if(pool.provider==='gcp') return (await gcpCapacity(pool))!=='unavailable';
-  if(pool.provider==='azure') return (await azurePoolCapacity(pool))!=='unavailable';
-  if(pool.provider==='coreweave') return (await coreweaveCapacity(pool))!=='unavailable';
-  const res=await json<{data:Record<string,{regions_with_capacity_available:{name:string}[]}>}>(lambdaApi+'/instance-types',{headers:lambdaHeaders()});
+  if(pool.provider==='azure') {
+    if(!config.desktop){
+      const disk=await azureDesktopDisk(pool).catch(()=>undefined);
+      desktop=disk?{diskGb:disk,images:{}}:undefined;
+      profile.desktop=desktop;
+    }
+    return (await azurePoolCapacity(pool))!=='unavailable';
+  }
+  if(pool.provider==='coreweave') {
+    // Only enable interactive pods in a namespace prepared for desktop egress.
+    const policy=await kubectl(pool,['get','networkpolicy','scope-desktop-egress','-o','json']).catch(()=>'');
+    profile.desktop=policy && JSON.parse(policy).spec?.podSelector?.matchLabels?.['scope-desktop']==='true' ? desktop : undefined;
+    return (await coreweaveCapacity(pool))!=='unavailable';
+  }
+  const res=await json<{data:Record<string,{instance_type?:{specs?:{storage_gib?:number}},regions_with_capacity_available:{name:string}[]}>}>(lambdaApi+'/instance-types',{headers:lambdaHeaders()});
+  if(!config.desktop){
+    const disk=res.data[pool.instanceType]?.instance_type?.specs?.storage_gib;
+    desktop=disk&&Number.isSafeInteger(disk)&&disk>0?{diskGb:disk,images:{}}:undefined;
+    profile.desktop=desktop;
+  }
   return !!res.data[pool.instanceType]?.regions_with_capacity_available.some(r=>r.name===pool.region);
 }
 if (checkOnly) {
@@ -69,6 +101,8 @@ if (checkOnly) {
 const taskSchema=z.object({jobId:z.string().uuid(),spec:runSpec,state:z.string(),cancel:z.boolean(),download:z.boolean(),profile:runnerProfile});
 if(!process.env.DATABASE_URL)throw Error('Set DATABASE_URL to a dedicated local runner database.');
 const database=createDatabase(process.env.DATABASE_URL), db=database.db;
+await initDesktopRecovery(db);
+await initSshRecovery(db);
 const instance=await db.transaction(async tx=>{
   await tx.execute(sql`SELECT pg_advisory_xact_lock(53818721)`);
   await tx.execute(sql`CREATE TABLE IF NOT EXISTS scope_runner_identity (singleton boolean PRIMARY KEY CHECK(singleton), connection_id uuid NOT NULL, instance_id uuid NOT NULL)`);
@@ -118,6 +152,8 @@ for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopped=true;});
 try{
   while(!stopped){
     // Reconcile and release already accepted provider resources even if SCOPE is offline.
+    await expireLocalDesktops(db,()=>console.error('Desktop cleanup deferred')).catch(()=>console.error('Local desktop ledger unavailable'));
+    await expireSshWorkstations(db,()=>console.error('Workstation cleanup deferred')).catch(()=>console.error('Local workstation ledger unavailable'));
     await pollCloud(db,()=>console.error('Provider reconciliation deferred'),pair.connectionId).catch(()=>console.error('Local database unavailable'));
     try{
       if(Date.now()-lastCheck>60000){
@@ -125,7 +161,20 @@ try{
         if(!ready)console.error('Pool check failed. Check provider credentials, region and available GPU capacity.');
         lastCheck=Date.now();
       }
-      const response=z.object({tasks:z.array(taskSchema)}).parse(await post('/poll',{...profile,ready,instance}));
+      const response=z.object({tasks:z.array(taskSchema),desktops:z.array(desktopTask).default([]),
+        workstations:z.array(sshTask).default([])}).parse(await post('/poll',{...profile,ready,instance}));
+      for (const task of response.workstations) {
+        try { await syncSshWorkstation(db,task,pool,config.workstation,config.hourlyMicros,post); }
+        catch { console.error('Workstation synchronization deferred',task.id); }
+      }
+      for(const task of response.desktops){
+        try{
+          await db.transaction(async tx=>{
+            const [lock]=await tx.execute(sql`select pg_try_advisory_xact_lock(hashtextextended(${task.id},0)) as acquired`);
+            if(lock?.acquired) await syncDesktop(db,task,pool,profile.desktop,config.hourlyMicros,pair.origin,post);
+          });
+        }catch{console.error('Desktop synchronization deferred',task.id);}
+      }
       for(const task of response.tasks){
         try{await sync(task);}catch(e){console.error('Job synchronization deferred',task.jobId,e instanceof Error && /^SCOPE returned HTTP \d+$/.test(e.message)?e.message:'');}
       }

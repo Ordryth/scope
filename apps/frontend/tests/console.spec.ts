@@ -3,8 +3,16 @@ test('public marketplace and responsive navigation', async ({ page }) => {
   await page.route('**/v1/pricing', route => route.fulfill({ json: { offers: [] } }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
+  await page.getByRole('searchbox', { name: 'GPU model' }).fill('H100');
+  await page.getByRole('searchbox', { name: 'GPU model' }).press('Enter');
+  await expect(page).toHaveURL(/\/gpus\?q=H100$/);
+  await expect(page.getByRole('searchbox', { name: 'Search GPUs' })).toHaveValue('H100');
+  await page.goto('/');
   await page.getByRole('link', { name: 'Browse GPUs' }).click();
   await expect(page.getByRole('heading', { name: 'GPU marketplace' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('link', { name: 'Pricing', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Cost calculator' })).toBeVisible();

@@ -1,0 +1,314 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Connect an AWS account to SCOPE GPU workstations using cross-account IAM and Session Manager.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    ref: [docs/local-development.md]
+    must: [Notebook access uses Session Manager with no inbound traffic.]
+Parameters:
+  ScopePrincipalArn:
+    Type: String
+    AllowedPattern: 'arn:aws:iam::[0-9]{12}:(role|user)/[A-Za-z0-9_+=,.@/-]+'
+    Description: IAM principal that runs the SCOPE API
+  ScopeExternalId:
+    Type: String
+    AllowedPattern: 'scope-[a-f0-9-]{36}'
+    Description: Workspace external ID supplied by SCOPE
+  NotebookAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-22.04/latest/ami-id
+  NotebookKeyName:
+    Type: String
+    Default: ''
+    AllowedPattern: '[A-Za-z0-9_.-]{0,255}'
+    Description: Optional existing EC2 key pair in this region for SSH and VS Code.
+Conditions:
+  HasNotebookKey: !Not [!Equals [!Ref NotebookKeyName, '']]
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.82.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  Attachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref Gateway
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.82.0.0/24
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  Route:
+    Type: AWS::EC2::Route
+    DependsOn: Attachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+  Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref RouteTable
+      SubnetId: !Ref Subnet
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Permit the instance to reach Session Manager and package repositories.
+        must: [Keep the security group free of inbound rules.]
+    Properties:
+      GroupDescription: Outbound HTTPS for SCOPE notebooks
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Provide a Session Manager managed GPU host with XFCE and JupyterLab.
+        must: [Browser services bind to loopback and the root volume is encrypted and removed on termination.]
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref NotebookAmi
+        KeyName: !If [HasNotebookKey, !Ref NotebookKeyName, !Ref AWS::NoValue]
+        IamInstanceProfile:
+          Arn: !GetAtt InstanceProfile.Arn
+        MetadataOptions:
+          HttpTokens: required
+          HttpEndpoint: enabled
+          HttpPutResponseHopLimit: 1
+          InstanceMetadataTags: enabled
+        InstanceInitiatedShutdownBehavior: terminate
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            AssociatePublicIpAddress: true
+            DeleteOnTermination: true
+            SubnetId: !Ref Subnet
+            Groups: [!Ref SecurityGroup]
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs:
+              Encrypted: true
+              VolumeType: gp3
+              VolumeSize: 110
+              DeleteOnTermination: true
+        UserData:
+          Fn::Base64: |
+            #!/bin/bash
+            set -euo pipefail
+            cat >/usr/local/sbin/scope-check-deadline <<'SCRIPT'
+            #!/bin/bash
+            set -euo pipefail
+            meta=http://169.254.169.254/latest
+            token=$(curl --noproxy '*' -fsS --max-time 3 -X PUT "$meta/api/token" -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+            expiry=$(curl --noproxy '*' -fsS --max-time 3 "$meta/meta-data/tags/instance/scope-expiry" -H "X-aws-ec2-metadata-token: $token")
+            if [[ "$expiry" =~ ^[0-9]{1,12}$ ]] && (( $(date +%s) >= 10#$expiry )); then
+              systemctl poweroff
+            fi
+            SCRIPT
+            chmod 755 /usr/local/sbin/scope-check-deadline
+            cat >/etc/systemd/system/scope-check-deadline.service <<'UNIT'
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/scope-check-deadline
+            UNIT
+            cat >/etc/systemd/system/scope-check-deadline.timer <<'UNIT'
+            [Timer]
+            OnBootSec=10s
+            OnUnitActiveSec=15s
+            AccuracySec=1s
+            [Install]
+            WantedBy=timers.target
+            UNIT
+            systemctl daemon-reload
+            systemctl enable --now scope-check-deadline.timer
+            if ! systemctl start snap.amazon-ssm-agent.amazon-ssm-agent.service &&
+               ! systemctl enable --now amazon-ssm-agent; then
+              snap install amazon-ssm-agent --classic
+            fi
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get -o DPkg::Lock::Timeout=180 update
+            apt-get -o DPkg::Lock::Timeout=180 install -y --no-install-recommends python3-venv openssh-server openssl \
+              xfce4 xfce4-terminal dbus-x11 xauth x11-utils fonts-dejavu-core \
+              tigervnc-standalone-server tigervnc-tools novnc websockify
+            systemctl enable --now ssh
+            python3 -m venv /opt/scope-notebook
+            /opt/scope-notebook/bin/pip install --disable-pip-version-check 'jupyterlab>=4,<5'
+            chown -R ubuntu:ubuntu /opt/scope-notebook
+            install -d -o ubuntu -g ubuntu /home/ubuntu/workspace
+            cat >/usr/local/bin/scope-desktop <<'SCRIPT'
+            #!/bin/bash
+            set -eo pipefail
+            export DISPLAY=:1 XDG_RUNTIME_DIR=/tmp/scope-desktop-runtime
+            state="$HOME/.local/state/scope"
+            install -d -m 700 "$XDG_RUNTIME_DIR" "$state"
+            umask 077
+            if [ ! -s "$state/desktop-password" ]; then
+              openssl rand -base64 6 >"$state/desktop-password"
+            fi
+            tigervncpasswd -f <"$state/desktop-password" >"$state/vnc.passwd"
+            Xtigervnc :1 -geometry 1600x900 -depth 24 -localhost yes -rfbport 5901 -nolisten tcp \
+              -SecurityTypes VncAuth -PasswordFile "$state/vnc.passwd" &
+            for i in {1..30}; do
+              xdpyinfo >/dev/null 2>&1 && break
+              sleep 1
+            done
+            xdpyinfo >/dev/null
+            dbus-launch --exit-with-session startxfce4 &
+            websockify --web=/usr/share/novnc 127.0.0.1:6080 127.0.0.1:5901 &
+            wait -n
+            exit 1
+            SCRIPT
+            chmod 755 /usr/local/bin/scope-desktop
+            cat >/etc/systemd/system/scope-desktop.service <<'UNIT'
+            [Unit]
+            Description=SCOPE XFCE desktop
+            After=network.target
+            [Service]
+            User=ubuntu
+            WorkingDirectory=/home/ubuntu
+            ExecStart=/usr/local/bin/scope-desktop
+            Restart=on-failure
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+            cat >/etc/systemd/system/scope-notebook.service <<'UNIT'
+            [Unit]
+            Description=SCOPE JupyterLab
+            After=network.target
+            [Service]
+            User=ubuntu
+            WorkingDirectory=/home/ubuntu/workspace
+            ExecStart=/opt/scope-notebook/bin/jupyter lab --ip=127.0.0.1 --port=8888 --no-browser --IdentityProvider.token=
+            Restart=on-failure
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+            systemctl daemon-reload
+            systemctl enable --now scope-notebook scope-desktop
+  LaunchParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /scope/notebooks/${ScopeExternalId}/launch
+      Type: String
+      Value: !Sub '{"id":"${LaunchTemplate}","version":"${LaunchTemplate.LatestVersionNumber}","availabilityZone":"${Subnet.AvailabilityZone}","workstation":true,"deadlineShutdown":true,"sshKeyName":"${NotebookKeyName}"}'
+  ScopeRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Delegate notebook lifecycle control to the workspace operator.
+        must: [Assumption requires the exact IAM principal and workspace external ID.]
+    Properties:
+      RoleName: !Sub ${AWS::StackName}-${AWS::Region}
+      Path: /scope-customer/
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref ScopePrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ScopeExternalId
+      Policies:
+        - PolicyName: scope-notebook
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [ec2:DescribeInstances, ec2:DescribeInstanceTypes, ec2:DescribeInstanceTypeOfferings,
+                  servicequotas:GetServiceQuota, ssm:DescribeInstanceInformation]
+                Resource: '*'
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${LaunchParameter}
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt InstanceRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ec2.amazonaws.com
+              - Effect: Allow
+                Action: ec2:RunInstances
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}::image/${NotebookAmi}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${Subnet}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/${SecurityGroup}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*
+              - !If
+                - HasNotebookKey
+                - Effect: Allow
+                  Action: ec2:RunInstances
+                  Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:key-pair/${NotebookKeyName}
+                - !Ref AWS::NoValue
+              - Effect: Allow
+                Action: ec2:RunInstances
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition:
+                  ArnEquals:
+                    ec2:LaunchTemplate: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/${LaunchTemplate}
+                  StringEquals:
+                    aws:RequestTag/scope-workspace: !Ref ScopeExternalId
+              - Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition:
+                  StringEquals:
+                    ec2:CreateAction: RunInstances
+                    aws:RequestTag/scope-workspace: !Ref ScopeExternalId
+              - Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition:
+                  StringEquals:
+                    ec2:ResourceTag/scope-workspace: !Ref ScopeExternalId
+                  "Null":
+                    aws:RequestTag/scope-expiry: "false"
+                  ForAllValues:StringEquals:
+                    aws:TagKeys: [scope-expiry]
+              - Effect: Allow
+                Action: ec2:TerminateInstances
+                Resource: !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition:
+                  StringEquals:
+                    ec2:ResourceTag/scope-workspace: !Ref ScopeExternalId
+Outputs:
+  ScopeRoleArn:
+    Value: !GetAtt ScopeRole.Arn
+  AccountId:
+    Value: !Ref AWS::AccountId

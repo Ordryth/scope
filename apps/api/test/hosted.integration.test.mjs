@@ -72,6 +72,23 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
       supportedProviders: ['aws','gcp','azure','coreweave','lambda','runpod'],
       connections: [],
     });
+    // Paired installations can register runners with no AWS role on the control plane.
+    vi.stubEnv('SCOPE_TRUSTED_PRINCIPAL', '');
+    vi.stubEnv('SCOPE_PAIRED_RUNNERS_ENABLED', 'true');
+    const paired = buildServer(async () => {}, { db: database.db, queue: {} });
+    try {
+      const catalog = await paired.inject({ url: '/v1/cloud-connections', headers: { cookie } });
+      expect(catalog.json().supportedProviders).toEqual(['gcp','azure','coreweave','lambda','runpod']);
+      const blocked = await paired.inject({ method: 'POST', url: '/v1/cloud-connections', headers: { cookie, origin },
+        payload: {provider:'aws',name:'test',region:'us-east-1',configuration:{roleArn:'arn:aws:iam::111111111111:role/scope-customer/test'}} });
+      expect(blocked.statusCode).toBe(409);
+      const pairedResponse = await paired.inject({ method:'POST', url:'/v1/cloud-connections', headers:{cookie,origin},
+        payload:{provider:'gcp',name:'Paired without AWS',region:'us-central1',configuration:{}} });
+      expect(pairedResponse.statusCode).toBe(201);
+    } finally {
+      await paired.close();
+      vi.stubEnv('SCOPE_TRUSTED_PRINCIPAL', 'arn:aws:iam::111111111111:role/test');
+    }
     expect(
       (await app.inject({ method: 'POST', url: '/v1/auth/logout', headers: { cookie, origin } }))
         .statusCode,
@@ -112,13 +129,29 @@ describe.skipIf(!process.env.DATABASE_URL)('hosted workspace boundaries', () => 
       expect((await api(approval.replace(/a{64}$/, 'b'.repeat(64)))).json()).toEqual({approved:false});
       expect((await api(approval.replace(id,randomUUID()))).statusCode).toBe(404);
       expect((await api(poll,'POST',{...profile,instance:randomUUID()},runner)).statusCode).toBe(409);
+      const prepare = () => api(route+'/first-job','POST',{});
+      expect((await prepare()).statusCode).toBe(409); // An older runner may only have trustedImages.
+      expect((await api(poll,'POST',{...profile,firstJobImage:image.replace(/a{64}$/, 'b'.repeat(64))},runner)).statusCode).toBe(400);
+      profile.firstJobImage = image;
+      expect((await api(poll,'POST',profile,runner)).statusCode).toBe(200);
+      await database.db.update(cloudConnections).set({testedAt:new Date(0)}).where(eq(cloudConnections.id,id));
+      expect((await prepare()).statusCode).toBe(409);
+      await api(poll,'POST',profile,runner);
+      const example = await prepare();
+      expect(example.statusCode).toBe(200);
+      expect(example.json()).toMatchObject({image,pools:[{gpu:'h100',cards:2,vram:80}]});
+      body.deploymentId=example.json().deploymentId;
+      expect((await prepare()).json().deploymentId).toBe(body.deploymentId);
       const quote=await api('/jobs/estimate','POST',body);
       expect(quote.json().estimates[0].provider).toBe(provider);
+      expect(quote.json().attempts).toBe(1);
+      expect(Number(quote.json().reservedCostUsd)).toBeCloseTo(2 * 120 / 3600, 6);
       const submit=await api('/jobs','POST',body);
       expect(submit.statusCode).toBe(202);
       const items=(await api(poll,'POST',profile,runner)).json().tasks;
       expect(items).toHaveLength(1);
       expect(items[0].spec.cards).toBe(2);
+      expect(items[0].spec.command).toEqual(provider === 'runpod' ? ['python3','/smoke.py'] : undefined);
       const path='/runners/'+id+'/jobs/'+items[0].jobId;
       const done={status:'completed',gpuMs:'3000'};
       expect((await api(path,'POST',done,runner)).statusCode).toBe(204);

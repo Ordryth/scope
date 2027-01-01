@@ -37,11 +37,11 @@ Open the [local dashboard](http://127.0.0.1:5173) to browse GPUs. Use the seeded
 
 Run `pnpm mcp:setup` from this checkout to connect Claude Desktop and check browser access for Claude and ChatGPT. [SCOPE MCP setup](apps/mcp/README.md)
 
-For a first run on AWS, select a verified connection by name and review the estimated cost before starting a CUDA memory check on an A10G. The completed job includes a result archive, recorded cost, and a CLI command to repeat it. [Run your first GPU job](https://scope.imagica.co.in/setup/first-job)
+For a first run, select a verified connection with the CUDA example configured. Review the GPU model, card count, and estimated cost before starting the memory check. The completed job includes a result archive, recorded cost, and a CLI command to repeat it. [Run your first GPU job](https://scope.imagica.co.in/setup/first-job)
 
 The public setup guides include the AWS stack, CUDA model source, and provider runner downloads. Developers can install the CLI directly from the website. [Cloud provider guides](https://scope.imagica.co.in/setup/cloud) · [Install the CLI](https://scope.imagica.co.in/setup/cli)
 
-1. Sign in to the dashboard and open **Settings → Cloud connections**. For AWS, connect an IAM role for your Batch environment. For Google Cloud, Azure, CoreWeave, or Lambda, pair a runner in your own environment and test the connection. [Provider runner setup](deploy/provider-runner/RUNNER.md)
+1. Sign in to the dashboard and open **Settings → Cloud connections**. For AWS, connect an IAM role for your Batch environment. For Google Cloud, Azure, CoreWeave, Lambda, or RunPod, pair a runner in your own environment and test the connection. [Provider runner setup](deploy/provider-runner/RUNNER.md)
 2. Create a deployment with a container image your pool can pull. Select the GPU type and count available on that connection. The container reads JSON from `SCOPE_JOB_INPUT` and writes result files to `/output`. [Example workload](examples/checkpointed-job)
 3. Select the deployment and connection, review the estimate, and submit your input. Open the job to follow its status, download the completed output, and inspect usage. Your cloud provider bills the connected account for the resources it supplies.
 
@@ -53,11 +53,35 @@ scope estimate my-model --connection CONNECTION_ID
 scope run my-model --connection CONNECTION_ID --wait
 ```
 
-AWS Batch on A10G has been verified with a real GPU job. The other hosted connections use dedicated on-demand pools. Verify a first job on your pool to confirm GPU quota, image access, and output storage.
+## How connected jobs run
+
+```mermaid
+flowchart LR
+  Client["Dashboard, CLI or MCP"] --> API["SCOPE API"]
+  API --> DB[("PostgreSQL: jobs, reservations and usage")]
+  API -->|Assume customer role| AWS["AWS Batch"]
+  Runner["Paired runner in the customer's environment"] -->|Poll for work and report results| API
+  Runner -->|Launch, observe and release| Cloud["Google Batch, Azure Batch, CoreWeave, Lambda or RunPod"]
+  AWS --> Output["Customer object storage"]
+  Cloud --> Output
+```
+
+The API checks workspace permissions, image approval and spending limits before accepting a job. Each paired runner keeps its cloud credentials and provider resource IDs locally. The runner reconciles the cloud resource and reports the result so SCOPE can record usage and return a signed download link.
+
+| Connection | GPU job executor | Browser GPU desktop | Live GPU job evidence |
+| --- | --- | --- | --- |
+| AWS | AWS Batch | Configured Batch pool | A10G job verified |
+| Google Cloud | Google Cloud Batch | Configured GPU boot image | Account test pending |
+| Azure | Azure Batch | Configured GPU pool | Account test pending |
+| CoreWeave | Kubernetes Job | Desktop namespace and network policy | Account test pending |
+| Lambda | Dedicated cloud instance | Configured GPU VM image | Account test pending |
+| RunPod | Secure Cloud Pod | Batch jobs only | Account test pending |
+
+The API integration suite exercises pairing, estimates, submission, usage and output links for all five paired runners using local fixtures. To verify capacity, CUDA access, output and teardown in a real account, follow the [provider runner guide](deploy/provider-runner/RUNNER.md). Interactive sessions also require the [desktop setup](deploy/desktop/README.md).
 
 ## Guides
 
-- **Open a GPU desktop** — [Browser and CLI walkthrough, desktop images and gateway setup](deploy/desktop/README.md)
+- **Open a GPU desktop** — [Browser and CLI walkthrough, cloud connections and desktop images](deploy/desktop/README.md)
 
 - **Develop a workload** — [CLI commands](apps/cli/README.md) and [local API, worker, and usage reference](docs/local-runtime.md)
 - **Choose capacity** — [GPU marketplace and routing](deploy/marketplace/README.md) and [spot execution and checkpointing](deploy/marketplace/spot.md)

@@ -12,6 +12,7 @@ import { regionalSpotPrices } from '../services/aws-spot.js';
 import { gcpMachines, gcpMachineRegions } from './gcp-machines.js';
 import { publishedHardware } from './hardware-data.js';
 import { gpuMemory, type RemotePool } from './config.js';
+import { HttpError } from './providers/contract.js';
 
 export type Offer = typeof gpuOffers.$inferSelect;
 const micros = (usd: number) => (Number.isFinite(usd) && usd > 0 ? Math.round(usd * 1e6) : null);
@@ -44,7 +45,7 @@ function row(
 }
 export async function json<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(30000) });
-  if (!res.ok) throw new Error(new URL(url).hostname + ' returned HTTP ' + res.status);
+  if (!res.ok) throw new HttpError(res.status);
   return res.json() as Promise<T>;
 }
 
@@ -266,7 +267,7 @@ export function lambdaHeaders() {
   if (!process.env.LAMBDA_API_KEY) throw new Error('Missing LAMBDA_API_KEY');
   return { authorization: 'Bearer ' + process.env.LAMBDA_API_KEY, 'content-type': 'application/json' };
 }
-export async function lambdaPrices(pools: RemotePool[]) {
+export async function lambdaPrices(pools: RemotePool[], apiKey?: string) {
   const { data } = await json<{
     data: Record<
       string,
@@ -280,7 +281,7 @@ export async function lambdaPrices(pools: RemotePool[]) {
         regions_with_capacity_available: { name: string }[];
       }
     >;
-  }>(lambdaApi + '/instance-types', { headers: lambdaHeaders() });
+  }>(lambdaApi + '/instance-types', { headers: apiKey ? { authorization: 'Bearer ' + apiKey } : lambdaHeaders() });
   const rows: Offer[] = [];
   for (const { instance_type: t, regions_with_capacity_available: regions } of Object.values(data)) {
     const gpu = gpuName(t.description + ' ' + t.name);
@@ -331,7 +332,7 @@ export function lambdaPublicOffers(html: string): Offer[] {
   return rows;
 }
 export async function runpodPrices() {
-  const { podCatalog } = await import('./runpod.js');
+  const { podCatalog } = await import('./providers/runpod.js');
   const rows: Offer[] = [];
   for (const g of await podCatalog()) {
     const type = gpuName(g.id, g.memory) ?? g.id;

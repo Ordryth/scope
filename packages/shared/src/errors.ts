@@ -10,7 +10,7 @@ export class ConfigurationError extends ScopeError {
 
 export const errorStatus = {
   BAD_REQUEST: 400, UNAUTHORIZED: 401, FORBIDDEN: 403, NOT_FOUND: 404,
-  CONFLICT: 409, RATE_LIMITED: 429, INTERNAL_ERROR: 500,
+  CONFLICT: 409, RATE_LIMITED: 429, INTERNAL_ERROR: 500, SERVICE_UNAVAILABLE: 503,
 } as const;
 
 /** Expected service failure suitable for returning to API clients. */

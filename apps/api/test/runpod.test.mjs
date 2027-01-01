@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { launchPod, observePod, releasePod } from '../dist/market/runpod.js';
+import { observe, release } from '../dist/market/executors.js';
+import { launchPod, observePod, releasePod } from '../dist/market/providers/runpod.js';
 
 test('RunPod uses matching regional capacity, bounded pricing and a replay key', async () => {
   vi.stubEnv('RUNPOD_API_KEY','test-key');
@@ -29,5 +30,18 @@ test('RunPod uses matching regional capacity, bounded pricing and a replay key',
     expect((await observePod('scope-'+s.id,'pod-id')).state).toBe('running');
     await releasePod('pod-id');
     expect(calls.at(-1)).toMatchObject({path:'/v2/pods/pod-id',method:'DELETE'});
+  } finally {vi.unstubAllGlobals();vi.unstubAllEnvs();}
+});
+
+test('runner treats a deleted RunPod resource as missing and propagates an authorization failure', async () => {
+  vi.stubEnv('RUNPOD_API_KEY','fixture');
+  const pool={provider:'runpod'}, spec={id:'job'};
+  try {
+    vi.stubGlobal('fetch',async () => new globalThis.Response(null,{status:404}));
+    await expect(observe(pool,spec,'pod')).resolves.toEqual({state:'missing'});
+    await expect(release(pool,spec,'pod')).resolves.toBeUndefined();
+    vi.stubGlobal('fetch',async () => new globalThis.Response(null,{status:403}));
+    await expect(observe(pool,spec,'pod')).rejects.toMatchObject({status:403});
+    await expect(release(pool,spec,'pod')).rejects.toMatchObject({status:403});
   } finally {vi.unstubAllGlobals();vi.unstubAllEnvs();}
 });

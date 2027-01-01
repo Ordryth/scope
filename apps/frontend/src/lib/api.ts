@@ -1,3 +1,4 @@
+import { providerLabels, providerNames } from './providers';
 import { preferences, tabStorage } from './browser-storage';
 import { useQuery, QueryClient } from '@tanstack/react-query';
 export const cache = new QueryClient({
@@ -6,7 +7,8 @@ export const cache = new QueryClient({
     mutations: { retry: false },
   },
 });
-export const hostedSession = process.env.NEXT_PUBLIC_AUTH_MODE === 'session';
+export const passwordAuth = process.env.NEXT_PUBLIC_AUTH_MODE === 'password';
+export const hostedSession = process.env.NEXT_PUBLIC_AUTH_MODE === 'session' || passwordAuth;
 const direct =
   !hostedSession && process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_API_URL;
 export const base = direct ? new URL(direct).origin + '/v1' : '/v1';
@@ -41,6 +43,9 @@ export async function request<T>(
     redirect: 'error',
     credentials: hostedSession ? 'same-origin' : 'omit',
     headers: {
+      ...(hostedSession && method !== 'GET' && cache.getQueryData<Identity>(['/me'])?.org.id && {
+        'X-Scope-Workspace': cache.getQueryData<Identity>(['/me'])!.org.id,
+      }),
       ...(requestId ? { 'Idempotency-Key': requestId } : {}),
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -49,7 +54,7 @@ export async function request<T>(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    if (res.status === 401 && ((hostedSession && path !== '/me') || (token && token === key())))
+    if (res.status === 401 && ((hostedSession && path !== '/me' && path !== '/auth/login') || (token && token === key())))
       window.dispatchEvent(new Event('session-ended'));
     throw new ApiError(
       res.status,
@@ -223,14 +228,8 @@ export type GpuDetail = {
   providers: Offer[];
   listings: { provider: string; source: string }[];
 };
-export const providers = ['aws', 'gcp', 'azure', 'coreweave', 'lambda', 'runpod'];
-export const labels: Record<string, string> = {
-  aws: 'AWS',
-  gcp: 'GCP',
-  azure: 'Azure',
-  coreweave: 'CoreWeave',
-  lambda: 'Lambda',
-};
+export const providers: string[] = [...providerNames];
+export const labels: Record<string, string> = providerLabels;
 export function useDeployments(match = '') {
   return useQuery({
     queryKey: ['deployments-all', match],

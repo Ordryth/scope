@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { open, unlink } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import type { Command } from 'commander';
@@ -17,6 +16,9 @@ type Session = {
   estimatedTotalCost: number;
 };
 type Offer = {
+  name: string;
+  vramGb: number;
+  cards: number;
   connectionId: string;
   gpuType: string;
   instanceType: string;
@@ -42,7 +44,7 @@ async function connect(api: Api, id: string, launchBrowser: boolean) {
     (url.protocol !== 'https:' &&
       !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
   )
-    throw Error('Invalid desktop gateway address.');
+    throw Error('Invalid desktop viewer address.');
   if (!launchBrowser) {
     console.log(connectUrl);
     return;
@@ -70,49 +72,35 @@ export function registerDesktop(cli: Command) {
       console.log(t.id + '\t' + clean(t.description));
   });
   cmd
-    .command('offers')
+    .command('gpus')
+    .alias('offers')
     .description('Show online desktop offers in USD per whole machine-hour')
     .action(async () => {
-      const rows = await (await client()).request<Offer[]>('/desktop/offers');
-      console.log('CONNECTION\tPROVIDER\tREGION\tGPU\tINSTANCE\tUSD/HOUR\tTEMPLATES');
+      const { gpus: rows, connections } = await (
+        await client()
+      ).request<{ gpus: Offer[]; connections: { name: string; issue?: string }[] }>('/desktop/gpus');
+      console.log(
+        'CONNECTION\tNAME\tPROVIDER\tREGION\tGPU\tCARDS\tVRAM/CARD (GB)\tINSTANCE\tUSD/HOUR\tTEMPLATES',
+      );
       for (const o of rows)
         console.log(
           clean(
             [
               o.connectionId,
+              o.name,
               o.provider,
               o.region,
               o.gpuType,
+              o.cards,
+              o.vramGb,
               o.instanceType,
               o.hourlyUsd,
               o.templates.join(','),
             ].join('\t'),
           ),
         );
-      if (!rows.length) console.log('Pair a desktop gateway on a verified cloud connection.');
-    });
-  cmd
-    .command('pair <connection>')
-    .description('Create a private pairing file for a customer gateway')
-    .requiredOption('--gateway <origin>', 'HTTPS origin of the gateway')
-    .option('--out <file>', 'Private output file', 'desktop-pairing.json')
-    .action(async (id, opts) => {
-      const api = await client(),
-        file = await open(opts.out, 'wx', 0o600);
-      let saved = false;
-      try {
-        const pairing = await api.request<Record<string, unknown>>(
-          '/desktop/connections/' + encodeURIComponent(id) + '/pair',
-          'POST',
-          { origin: opts.gateway },
-        );
-        await file.writeFile(JSON.stringify({ ...pairing, apiOrigin: api.origin }, null, 2) + '\n');
-        saved = true;
-      } finally {
-        await file.close();
-        if (!saved) await unlink(opts.out);
-      }
-      console.log('Pairing saved to ' + clean(opts.out) + '. Transfer it privately to the gateway.');
+      for (const c of connections) if (c.issue) console.log(clean(c.name + ': ' + c.issue));
+      if (!connections.length) console.log('Verify a cloud account in Settings → Cloud connections.');
     });
   cmd
     .command('start')

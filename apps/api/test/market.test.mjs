@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { rank } from '../dist/market/router.js';
 import { azurePrices, coreweavePrices, discoverGcp, gpuName, lambdaPublicOffers, lambdaPrices } from '../dist/market/feeds.js';
-import { kubeJob, launch, observe, release } from '../dist/market/executors.js';
+import { launch, observe, release } from '../dist/market/executors.js';
+import { kubeJob, observeKubeJob } from '../dist/market/providers/coreweave.js';
 import { hostScript } from '../dist/market/launcher.js';
 
 const offer = (provider, hourly, extra = {}) => ({
@@ -36,6 +37,17 @@ const options = { mode: 'balanced', allowSpot: false };
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+test('CoreWeave tracks the desktop container and the batch init container independently', () => {
+  const model = { name: 'model', state: {running: {startedAt:'2026-01-01T00:00:00Z'}} };
+  const helper = { ...model, name: 'peer' };
+  const interactive = [{status:{initContainerStatuses:[helper],containerStatuses:[model]}}];
+  const batch = [{status:{initContainerStatuses:[model],containerStatuses:[helper]}}];
+  expect(observeKubeJob('id',{},interactive,true)).toMatchObject({state:'running',start:Date.parse(model.state.running.startedAt)});
+  expect(observeKubeJob('id',{},batch)).toMatchObject({state:'running'});
+  expect(observeKubeJob('id',{},interactive)).toMatchObject({state:'queued'});
+  expect(observeKubeJob('id',{failed:1},[{status:{reason:'Evicted'}}])).toMatchObject({state:'failed',interrupted:true});
 });
 
 describe('regional marketplace', () => {

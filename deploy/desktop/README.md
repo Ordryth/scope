@@ -1,32 +1,63 @@
-# Remote GPU desktops
+# GPU desktops
 
-Open a Linux desktop in a browser on Windows, macOS or Linux. The GPU and temporary disk belong to the workspace's connected cloud account. One administrator sets up a gateway for each connection. Developers then launch desktops from the dashboard or CLI.
+Use your connected cloud GPU from a browser. Starting a desktop provisions a temporary workload in the selected account. The cloud provider bills that account.
 
-## Use a desktop
+## Start a desktop
 
-1. Sign in to SCOPE and choose **GPU desktops**. Select a template and an online machine. The list shows the provider, region, GPU count and hourly price for the entire machine.
-2. Choose an idle timeout and a maximum duration. Select **Start GPU desktop**. Provisioning includes obtaining capacity and pulling the image. The session becomes ready after the gateway can reach the display.
-3. Select **Open desktop in browser**. Use the terminal to run `nvidia-smi` or use a template application. Put files you want to keep in the **Workspace** folder.
-4. On the session page, select **Download Workspace files** while the desktop is running. Check the downloaded archive, then select **Stop desktop**. Closing the tab leaves the session running until stopped, idle or expired.
+1. Sign in and open **GPU desktops**. If the workspace has no cloud connection, use **Cloud connections** to verify an account.
+2. Find the GPU you want and check its cloud account, region and hourly rate. Select **Start** on that row. SCOPE uses the base desktop image when available or another compatible image approved for the connection. The provider confirms capacity at launch.
+3. Select **Open desktop in browser** when the session is running. Run `nvidia-smi` in the terminal to check the hardware. Dashboard sessions stop after 60 minutes idle or 4 hours total. Use the CLI to customize either limit. Returning to **GPU desktops** reopens your active session. Use **All desktops** to see your history.
+4. Save your work in **Workspace**. Select **Download Workspace** in the viewer before stopping. The browser accepts compressed archives up to 512 MiB. **Stop desktop** releases the workload and discards its temporary disk. Closing the browser leaves the workload running until its idle timer or deadline.
 
-With a signed-in personal CLI identity:
+From a signed-in CLI:
 
 ```sh
+scope desktop gpus
 scope desktop templates
-scope desktop offers
-scope desktop start --connection CONNECTION_ID --gpu A10G --template base --idle 15 --hours 1
+scope desktop start --connection CONNECTION_ID --gpu GPU_TYPE --template base --idle 15 --hours 1
 scope desktop status
 scope desktop connect SESSION_ID
 scope desktop stop SESSION_ID
 ```
 
-Replace the connection and GPU with an actual offer. Starting from a headless machine? Add `--no-open` to start, then open the session from your laptop's dashboard. An existing personal CLI key may need reissuing with desktop permissions. The read scope lists sessions and prices. Operating a session requires the write scope. Each person can have one active desktop in a workspace. Workspace concurrency and spending limits also apply.
+Copy the connection ID and GPU from the first command. A personal identity with `desktop:read` and `desktop:write` can manage its own sessions. Each user can have one active desktop per workspace. Workspace spending and concurrency limits apply across desktops and jobs.
 
-## Set up the control plane
+## Control plane setup
 
-Build the API, dashboard and CLI from the same revision. Back up the database and apply the migrations before routing requests to the updated API. For a checkout with the intended `DATABASE_URL` configured, run `pnpm --filter @scope/db migrate`. Migration 0017 creates the session tables and templates. Cloud connections require the existing hosted workspace configuration. [Hosted deployment guide](../hosted/README.md)
+Deploy the API, dashboard, provider runners and GPU worker from the same revision. Before upgrading, stop active legacy sessions and confirm provider teardown. Migration 0018 checks this condition, retains session history and removes the obsolete pairing table. Apply it with `pnpm --filter @scope/db migrate` against the intended database.
 
-By default the viewer opens at the paired HTTPS gateway. To embed approved gateways, build the dashboard with `NEXT_PUBLIC_DESKTOP_FRAME_ORIGINS` set to a comma-separated list of exact HTTPS origins. Embedding expects the dashboard and public API to share an origin. The gateway streams directly to the browser, so the API does not need WebSocket ingress.
+Configure these API environment variables once for the installation:
+
+| Variable | Value |
+| --- | --- |
+| `SCOPE_PUBLIC_ORIGIN` | Public HTTPS origin serving the dashboard and `/v1`. Both the browser and the cloud workload must reach it. |
+| `SCOPE_DESKTOP_TURN_URL` | A public TURN endpoint, for example `turns:turn.example.org:443?transport=tcp`. |
+| `SCOPE_DESKTOP_TURN_SECRET` | The TURN service's REST-auth shared secret, at least 32 characters. Supply it through the platform's secret store. |
+| `SCOPE_DESKTOP_IMAGES` | JSON mapping template IDs to published `ghcr.io/ordryth/scope-desktop@sha256:…` digests. Connections can explicitly approve their own image repository as described below. |
+
+Use a TURN service that supports time-limited HMAC credentials (for example, coturn with `use-auth-secret`). Configure its public relay address, TLS certificate, relay port range, quotas and private/loopback peer restrictions. The browser and the workload both need outbound access to it. The API exchanges SDP and issues per-session credentials. Display and file data travel over DTLS-encrypted WebRTC data channels. VNC uses a private Unix socket. The hosted Terraform entry point accepts `desktop = { images = {...}, turn_url = "...", turn_secret_arn = "..." }`; use a Secrets Manager plaintext secret encrypted with the AWS-managed key. [Hosted deployment guide](../hosted/README.md)
+
+## Cloud connections
+
+| Connection | Execution |
+| --- | --- |
+| AWS | SCOPE assumes the verified role and launches an on-demand job in its configured Batch queue. Update the existing customer stack and its worker image. The worker mounts the guest and the signaling companion separately. No additional EC2 or inbound network permission is needed. |
+| Google Cloud | The existing provider runner submits a Google Batch job in the configured project and region. The GPU boot image needs Docker and NVIDIA drivers. The job requests the desktop disk at launch. |
+| Azure | The runner creates a job and task in the existing GPU Batch pool. Use a dedicated task slot per node. If the pool API omits the OS disk size, set the actual `desktop.diskGb` in `runner.json`. |
+| CoreWeave | The runner creates a Kubernetes Job with a native sidecar, the pool's GPU node selector and an ephemeral workspace. Apply `kubectl --context CONTEXT -n NAMESPACE apply -f deploy/desktop/coreweave.yaml` in the runner namespace. Use a cluster with native sidecars and enforced NetworkPolicy. Allow the runner to read that named policy. Check other policies in the namespace for additive egress grants. |
+| Lambda Cloud | The runner launches a dedicated instance using the configured image, key and region, and terminates it on stop. Default disk capacity comes from the provider's instance-type inventory. |
+
+`GET /v1/desktop/gpus` returns the verified connections and their GPU offers. Each offer includes the machine type, region, VRAM per card, hourly USD and compatible templates. The `available` field indicates whether the pool is enabled for desktops.
+
+The list uses the connected pool's configured on-demand rate multiplied by its GPU count. Existing AWS and Google Cloud machine choices reflect the connected pools. A quote cannot reserve physical capacity. RunPod remains available for batch jobs.
+
+For private images, set `customer_trust.desktop_images` in the AWS runner stack, or add the following to the existing provider runner's `runner.json`. Replace the example with a published digest and the actual machine disk size:
+
+```json
+{"desktop":{"diskGb":100,"images":{"base":"registry.example.org/scope-desktop@sha256:REPLACE_WITH_DIGEST"}}}
+```
+
+For AWS private ECR, use the worker's configured registry. For the other providers, set pull access on the execution pool. Only administrators approve image digests. A normal job's model image approval does not authorize a desktop image.
 
 ## Build a desktop image
 
@@ -38,7 +69,7 @@ docker buildx build --platform linux/amd64 --target base -f deploy/desktop/image
 docker buildx imagetools inspect "$IMAGE:base"
 ```
 
-Copy the published `registry/repository@sha256:…` digest into the gateway config. Repeat with another target as needed.
+Record the published `registry/repository@sha256:…` digest under its template ID. Repeat with another target as needed.
 
 | Template ID | Build target | Workspace |
 | --- | --- | --- |
@@ -48,60 +79,10 @@ Copy the published `registry/repository@sha256:…` digest into the gateway conf
 | `ml` | `ml` | CUDA PyTorch, TensorBoard and JupyterLab |
 | `ai-art` | `ai-art` | ComfyUI, AUTOMATIC1111 and Fooocus |
 
-The display uses a virtual framebuffer. CUDA applications access the physical GPU. The guest has loopback networking only. Package downloads, model downloads and internet browsing inside a session require an operator-prepared alternative environment. Bake licensed assets and dependencies into your image before approving its digest. For AI images, put ComfyUI checkpoints in `/opt/comfy/models/checkpoints`, AUTOMATIC1111 weights in `/opt/automatic1111/models/Stable-diffusion`, and Fooocus checkpoints and their auxiliary files under `/opt/fooocus/models`. Include the VAE approximation files, prompt expansion weights and text encoder caches required by the workflows you enable. Start only the AI application you need to conserve VRAM. Chrome and VS Code require a host configuration that supports their unprivileged browser sandbox. Review each bundled application's and model's redistribution terms before publishing your image.
+The display uses a virtual framebuffer. CUDA applications access the physical GPU. Docker guests have loopback networking only. CoreWeave pods use the namespace egress policy. Package downloads, model downloads and internet browsing inside a session require an operator-prepared alternative environment. Bake licensed assets and dependencies into your image before approving its digest. For AI images, put ComfyUI checkpoints in `/opt/comfy/models/checkpoints`, AUTOMATIC1111 weights in `/opt/automatic1111/models/Stable-diffusion`, and Fooocus checkpoints and their auxiliary files under `/opt/fooocus/models`. Include the VAE approximation files, prompt expansion weights and text encoder caches required by the workflows you enable. Start only the AI application you need to conserve VRAM. Chrome and VS Code require a host configuration that supports their unprivileged browser sandbox. Review each bundled application's and model's redistribution terms before publishing your image.
 
-## Pair a gateway
+## Time limits and recovery
 
-1. Verify a cloud connection in **Settings → Cloud connections**. Interactive desktops need a persistent Linux gateway with its own provider permissions and private state directory. A SCOPE Batch queue or job runner alone cannot serve a display.
-2. Assign the gateway a DNS name and a TLS reverse proxy reachable by workspace browsers. Only the proxy needs public HTTPS. For example, a Caddyfile for a real hostname can contain:
+Idle shutdown measures keyboard and pointer activity, including while a program is computing. The hard deadline starts at admission. Provisioning has a 20-minute deadline. AWS Batch uses a named Step Functions execution for retry-safe submission. The other providers use the connection runner and its persistent PostgreSQL database to retain the launch target and clean up overdue workloads. Lambda launches with ambiguous responses are rediscovered by name.
 
-   ```caddy
-   desktop.example.com {
-       reverse_proxy 127.0.0.1:6080
-   }
-   ```
-
-   Restrict VM SSH to the gateway's network. Keep VNC and the gateway's local listener private. Exclude WebSocket protocol headers and request bodies from proxy logs because they can contain single-use access tickets.
-3. An administrator opens **GPU desktops → Pair a desktop gateway**, selects the verified connection, enters the gateway origin and downloads the pairing file. Alternatively, an administrator credential can run:
-
-   ```sh
-   scope desktop pair CONNECTION_ID --gateway https://desktop.example.com --out desktop-pairing.json
-   ```
-
-   Transfer the file privately to the dedicated Linux gateway user. Keep it, its state database, its SSH keys and provider credentials accessible only to that user. Pairing again replaces the credential and requires all existing desktops on the connection to have stopped.
-4. Install Python 3.10+, Git, OpenSSH client and your provider tools on the gateway. From this directory:
-
-   ```sh
-   python3 -m venv .venv
-   . .venv/bin/activate
-   python -m pip install 'aiohttp>=3.13.3,<4'
-   git clone --branch v1.6.0 --depth 1 https://github.com/novnc/noVNC.git novnc
-   cp gateway.example.json gateway.json
-   chmod 600 desktop-pairing.json gateway.json
-   ```
-
-5. Configure one or more pools. Specify the exact instance type, provider accelerator name, number of cards, VRAM per card, available disk, the whole-machine **on-demand USD/hour**, and the approved digest for each template. Use the provider's current regional price. Offers are administrator quotes from online gateways. The provider confirms capacity at launch.
-
-| Provider | Gateway configuration |
-| --- | --- |
-| AWS | Install `skypilot[aws]==0.15.0` in the venv and configure the AWS CLI. Confirm `aws sts get-caller-identity` is the account on the pairing. The gateway identity needs SkyPilot EC2 provisioning and teardown permissions. The example machine is `g5.xlarge` with one `A10G`. |
-| Google Cloud | Install `skypilot[gcp]==0.15.0`, configure gcloud and its application default credentials for the paired project. Enable Compute Engine and obtain regional GPU quota. Select the matching GCE machine type and GPU. |
-| Azure | Install `skypilot[azure]==0.15.0` and Azure CLI. Select the subscription with `az account set --subscription YOUR_SUBSCRIPTION`. Check regional GPU-family vCPU quota for the selected VM size. |
-| Lambda | Install `skypilot[lambda]==0.15.0` and configure the gateway user's Lambda Cloud credentials for SkyPilot. Use a Lambda instance type available in the paired region and its supplied disk capacity. |
-| CoreWeave | Install kubectl. Apply `coreweave.yaml` with a cluster administrator, then use a gateway-only kubeconfig bound to the supplied service account. Set top-level `context` and `namespace` in gateway.json. For each pool set `nodeSelector` with `topology.kubernetes.io/region` equal to the paired region and an actual cluster GPU-class label. Verify NVIDIA device plugin, network-policy enforcement and registry pull permissions in that namespace. |
-
-For a VM provider, install the specified package with `python -m pip install 'skypilot[aws]==0.15.0'`, replacing the extra as appropriate. Run `sky check aws` (or the chosen provider) and `sky show-gpus` as the gateway user. Use a dedicated local SkyPilot installation with the same SSH configuration for launch and teardown. Provisioned VM images need NVIDIA drivers, Docker, NVIDIA Container Toolkit and registry pull access. For AWS, Azure and Google Cloud, a pool can set a SkyPilot-compatible `vmImage` if the default image does not supply them. Configure private registry access on the host or via Kubernetes image pull secrets. Keep cloud credentials outside the guest.
-
-6. Start the gateway under a service supervisor with automatic restart, using persistent home and state directories:
-
-   ```sh
-   .venv/bin/python gateway/server.py desktop-pairing.json gateway.json --novnc "$PWD/novnc" --state "$HOME/.scope-desktop"
-   ```
-
-   Use a separate state directory and port for each paired gateway. Refresh **GPU desktops**, choose a short session on an approved machine, verify `nvidia-smi` inside the browser, export a small file and stop. Confirm the instance or pod has disappeared in the provider console.
-
-## Session costs and recovery
-
-SCOPE estimates compute from provisioning through confirmed teardown. Your provider determines billable time and additional disk, network and tax charges. An idle timer measures keyboard and pointer inactivity, including while a compute task is running. The hard deadline starts at admission. Both the agent and the guest enforce deadlines. A restart resumes teardown from the SQLite state. Keep the gateway online until a stop is confirmed. Provider outages, inaccessible credentials or an offline gateway can delay resource deletion and billing can continue.
-
-If an offer is missing, check pairing, the verified connection, GPU memory and disk requirements, gateway logs, and the configured image digest. If a desktop stalls, inspect `sky status` and `sky logs CLUSTER` or `kubectl describe pod POD`. The resource name is `sd-` followed by the session UUID without hyphens. To recover manually, verify the exact session and cloud account, then run `sky down CLUSTER` or delete that specific pod in the paired namespace. Restart the gateway to reconcile its state.
+SCOPE keeps a session in **stopping** while cloud cleanup is outstanding. If access to a provider is lost, restore the role or runner and inspect the cloud console. The AWS Batch job and other provider resources use `scope-SESSION_UUID`. Confirm the account and region before manual cleanup. On shared Azure or Kubernetes infrastructure, stopping the workload releases its task or pod; the provider's pool autoscaling settings determine when nodes shut down. Session totals estimate compute. Storage, network and other provider charges can differ.

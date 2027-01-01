@@ -1,49 +1,25 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: scope-desktops
-  labels:
-    pod-security.kubernetes.io/enforce: restricted
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: scope-desktop-gateway
-  namespace: scope-desktops
-automountServiceAccountToken: false
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: scope-desktop-gateway
-  namespace: scope-desktops
-rules:
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["create", "get", "list", "watch", "delete"]
-  - apiGroups: [""]
-    resources: ["pods/exec"]
-    verbs: ["create", "get"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: scope-desktop-gateway
-  namespace: scope-desktops
-subjects:
-  - kind: ServiceAccount
-    name: scope-desktop-gateway
-    namespace: scope-desktops
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: scope-desktop-gateway
----
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: desktop-isolation
-  namespace: scope-desktops
+  name: scope-desktop-egress
 spec:
-  podSelector: {}
-  policyTypes: ["Ingress", "Egress"]
+  podSelector:
+    matchLabels:
+      scope-desktop: "true"
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4]
