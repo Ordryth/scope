@@ -7,7 +7,7 @@ import { ApiError } from '@scope/shared';
 import { authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { executorConfig, immutableImage, type Connection } from '../services/connections.js';
-import { runnerProfile, runnerOnline } from '../services/runner-jobs.js';
+import { runnerProfile, runnerOnline } from '../services/runner-profile.js';
 import { awsInstance } from '../market/config.js';
 import { connectedSpotPrices } from '../services/aws-spot.js';
 

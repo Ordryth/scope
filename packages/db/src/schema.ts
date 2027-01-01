@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean, bigint, index, check, decimal, foreignKey, integer, jsonb, pgTable, text,
-  timestamp, unique, uniqueIndex, uuid, varchar,
+  timestamp, unique, uniqueIndex, uuid, varchar, type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 const id = () => uuid('id').defaultRandom().primaryKey();
@@ -13,7 +13,10 @@ export const organizations = pgTable('organizations', {
   name: varchar('name', { length: 255 }).notNull(),
   plan: varchar('plan', { length: 50, enum: ['free', 'pro', 'enterprise'] }).default('free').notNull(),
   gpuPreferences: jsonb('gpu_preferences').$type<Record<string, unknown>>(),
+  monthlyLimitAction: text('monthly_limit_action', { enum: ['alert', 'stop'] }).notNull().default('alert'),
   requiresConnection: boolean('requires_connection').default(false).notNull(),
+  teamWorkspace: boolean('team_workspace').default(false).notNull(),
+  archivedAt: time('archived_at'),
   credits: integer('credits').default(0).notNull(),
   createdAt: time('created_at').defaultNow().notNull(),
   updatedAt: time('updated_at'),
@@ -28,14 +31,32 @@ export const users = pgTable('users', {
   id: id(),
   orgId: orgId(),
   identitySubject: text('identity_subject').unique(),
-  email: varchar('email', { length: 255 }).notNull().unique(),
+  email: varchar('email', { length: 255 }).notNull(),
   name: varchar('name', { length: 255 }),
-  role: varchar('role', { length: 50, enum: ['owner', 'admin', 'member'] }).default('member').notNull(),
+  role: varchar('role', { length: 50, enum: ['owner', 'admin', 'member', 'viewer'] }).default('member').notNull(),
+  accountId: uuid('account_id').references((): AnyPgColumn => users.id),
+  monthlyLimitCents: integer('monthly_limit_cents'),
+  removedAt: time('removed_at'),
   createdAt: time('created_at').defaultNow().notNull(),
 }, t => [
   unique('users_org_id_id').on(t.orgId, t.id),
-  check('users_role', sql`${t.role} in ('owner', 'admin', 'member')`),
+  unique('users_org_email').on(t.orgId, t.email),
+  uniqueIndex('users_account_email').on(t.email).where(sql`${t.accountId} is null`),
+  index('users_workspace_account').on(t.accountId),
+  check('users_role', sql`${t.role} in ('owner', 'admin', 'member', 'viewer')`),
+  check('users_monthly_limit', sql`${t.monthlyLimitCents} >= 0`),
 ]);
+
+export const workspaceInvites = pgTable('workspace_invites', {
+  id: id(), orgId: orgId(), email: varchar('email', { length: 255 }).notNull(),
+  tokenDigest: text('token_digest').notNull().unique(),
+  role: text('role', { enum: ['admin', 'member', 'viewer'] }).notNull(),
+  monthlyLimitCents: integer('monthly_limit_cents'),
+  expiresAt: time('expires_at').notNull(), createdAt: time('created_at').defaultNow().notNull(),
+  acceptedAt: time('accepted_at'), revokedAt: time('revoked_at'),
+}, t => [index('workspace_invites_org').on(t.orgId),
+  check('workspace_invites_role', sql`${t.role} in ('admin', 'member', 'viewer')`),
+  check('workspace_invites_limit', sql`${t.monthlyLimitCents} >= 0`)]);
 
 /** API credentials with an indexed token digest or a versioned local seed verifier. */
 export const apiKeys = pgTable('api_keys', {
@@ -66,6 +87,117 @@ export const browserSessions = pgTable('browser_sessions', {
   digest: text('digest').primaryKey(), userId: uuid('user_id').notNull().references(() => users.id),
   expiresAt: time('expires_at').notNull(),
 });
+
+export const passwordCredentials = pgTable('password_credentials', {
+  userId: uuid('user_id').primaryKey().references(() => users.id),
+  verifier: text('verifier').notNull(),
+});
+
+export const providerConnections = pgTable('provider_connections', {
+  id: id(),
+  orgId: orgId(),
+  provider: text('provider', { enum: ['lambda', 'gcp', 'azure', 'coreweave', 'vast'] }).notNull(),
+  name: varchar('name', { length: 100 }).notNull(),
+  account: text('account').notNull(),
+  region: text('region'),
+  encryptedCredentials: text('encrypted_credentials').notNull(),
+  verifiedAt: time('verified_at').notNull(),
+}, t => [
+  unique('provider_connections_org_provider').on(t.orgId, t.provider),
+  check('provider_connections_provider', sql`${t.provider} in ('lambda', 'gcp', 'azure', 'coreweave', 'vast')`),
+]);
+
+export const runpodConnections = pgTable('runpod_connections', {
+  id: id(),
+  orgId: orgId(),
+  userId: uuid('user_id').notNull().unique().references(() => users.id),
+  encryptedKey: text('encrypted_key').notNull(),
+  safetyWarning: text('safety_warning'),
+  verifiedAt: time('verified_at').defaultNow().notNull(),
+}, t => [unique('runpod_connection_workspace').on(t.orgId, t.id),
+  foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] })]);
+
+export const runpodSessions = pgTable('runpod_sessions', {
+  id: id(),
+  orgId: orgId(),
+  userId: uuid('user_id').notNull(),
+  connectionId: uuid('connection_id').notNull(),
+  gpuId: text('gpu_id').notNull(),
+  gpuName: text('gpu_name').notNull(),
+  hourlyUsd: decimal('hourly_usd', { precision: 12, scale: 6 }).notNull(),
+  status: text('status', { enum: ['starting', 'running', 'stopping', 'stopped', 'failed'] }).notNull().default('starting'),
+  podId: text('pod_id'),
+  encryptedJupyterPassword: text('encrypted_jupyter_password').notNull(),
+  accessMode: text('access_mode', { enum: ['desktop', 'ssh', 'jupyter'] }),
+  encryptedDesktopPassword: text('encrypted_desktop_password'),
+  error: text('error'),
+  expiresAt: time('expires_at').notNull().default(sql`now() + interval '1 hour'`),
+  checkedAt: time('checked_at'),
+  launchHash: text('launch_hash'),
+  cleanupPending: boolean('cleanup_pending').notNull().default(false),
+  createdAt: time('created_at').defaultNow().notNull(),
+  startedAt: time('started_at'),
+  stoppedAt: time('stopped_at'),
+}, t => [
+  foreignKey({ name: 'runpod_session_workspace_connection_fk', columns: [t.orgId, t.connectionId],
+    foreignColumns: [runpodConnections.orgId, runpodConnections.id] }),
+  foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+  uniqueIndex('runpod_active_session').on(t.userId).where(sql`${t.status} in ('starting','running','stopping')`),
+  index('runpod_sessions_user_created').on(t.userId, t.createdAt),
+  index('runpod_sessions_reconcile').on(t.checkedAt).where(sql`${t.status} in ('starting','running','stopping')`),
+  check('runpod_session_status', sql`${t.status} in ('starting','running','stopping','stopped','failed')`),
+]);
+
+export const awsNotebookConnections = pgTable('aws_notebook_connections', {
+  id: id(),
+  orgId: orgId(),
+  userId: uuid('user_id').notNull().unique().references(() => users.id),
+  account: text('account').notNull(),
+  region: text('region').notNull(),
+  roleArn: text('role_arn').notNull(),
+  externalId: text('external_id').notNull(),
+  launchTemplateId: text('launch_template_id').notNull(),
+  launchTemplateVersion: text('launch_template_version').notNull(),
+  availabilityZone: text('availability_zone').notNull(),
+  workstation: boolean('workstation').default(false).notNull(),
+  deadlineShutdown: boolean('deadline_shutdown').default(false).notNull(),
+  safetyWarning: text('safety_warning'),
+  sshKeyName: text('ssh_key_name'),
+  verifiedAt: time('verified_at').defaultNow().notNull(),
+}, t => [unique('aws_notebook_connection_workspace').on(t.orgId, t.id),
+  foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] })]);
+
+export const awsNotebookSessions = pgTable('aws_notebook_sessions', {
+  id: id(),
+  orgId: orgId(),
+  userId: uuid('user_id').notNull(),
+  connectionId: uuid('connection_id').notNull(),
+  instanceType: text('instance_type').notNull(),
+  gpuName: text('gpu_name').notNull(),
+  region: text('region').notNull(),
+  hourlyUsd: decimal('hourly_usd', { precision: 12, scale: 6 }).notNull(),
+  status: text('status', { enum: ['starting', 'running', 'stopping', 'stopped', 'failed'] }).notNull().default('starting'),
+  instanceId: text('instance_id'),
+  accessMode: text('access_mode', { enum: ['desktop', 'ssh', 'jupyter'] }),
+  workstation: boolean('workstation').default(false).notNull(),
+  sshKeyName: text('ssh_key_name'),
+  error: text('error'),
+  expiresAt: time('expires_at').notNull().default(sql`now() + interval '1 hour'`),
+  checkedAt: time('checked_at'),
+  launchHash: text('launch_hash'),
+  cleanupPending: boolean('cleanup_pending').notNull().default(false),
+  createdAt: time('created_at').defaultNow().notNull(),
+  startedAt: time('started_at'),
+  stoppedAt: time('stopped_at'),
+}, t => [
+  foreignKey({ name: 'aws_notebook_session_workspace_connection_fk', columns: [t.orgId, t.connectionId],
+    foreignColumns: [awsNotebookConnections.orgId, awsNotebookConnections.id] }),
+  foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+  uniqueIndex('aws_notebook_active_session').on(t.userId).where(sql`${t.status} in ('starting','running','stopping')`),
+  index('aws_notebook_sessions_user_created').on(t.userId, t.createdAt),
+  index('aws_notebook_sessions_reconcile').on(t.checkedAt).where(sql`${t.status} in ('starting','running','stopping')`),
+  check('aws_notebook_session_status', sql`${t.status} in ('starting','running','stopping','stopped','failed')`),
+]);
 export const cloudConnections = pgTable('cloud_connections', {
   id: id(), orgId: orgId(), name: text('name').notNull(), roleArn: text('role_arn'),
   provider: text('provider').default('aws').notNull(), runnerDigest: text('runner_digest'), runnerProfile: jsonb('runner_profile'),
@@ -77,11 +209,22 @@ export const desktopTemplates = pgTable('desktop_templates', {
   id: text('id').primaryKey(), name: text('name').notNull(), description: text('description').notNull(),
   apps: text('apps').array().notNull(), minVramGb: integer('min_vram_gb').notNull(), minDiskGb: integer('min_disk_gb').notNull(),
 });
-export const desktopGateways = pgTable('desktop_gateways', {
-  connectionId: uuid('connection_id').primaryKey().references(() => cloudConnections.id),
-  origin: text('origin').notNull(), tokenDigest: text('token_digest').notNull(), runnerId: uuid('runner_id'),
-  offers: jsonb('offers'), seenAt: time('seen_at'),
-});
+export const sshWorkstations = pgTable('ssh_workstations', {
+  id: id(), orgId: orgId(), userId: uuid('user_id').notNull(), connectionId: uuid('connection_id').notNull(),
+  provider: text('provider').notNull(), region: text('region').notNull(), gpuType: text('gpu_type').notNull(),
+  instanceType: text('instance_type').notNull(), cards: integer('cards').notNull(),
+  hourlyUsd: decimal('hourly_usd', { precision: 12, scale: 6 }).notNull(),
+  status: text('status').default('starting').notNull(),
+  publicKey: text('public_key').notNull(), host: text('host'), error: text('error'),
+  createdAt: time('created_at').defaultNow().notNull(), dispatchedAt: time('dispatched_at'),
+  expiresAt: time('expires_at').notNull(), startedAt: time('started_at'), stoppedAt: time('stopped_at'),
+}, t => [
+  foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+  foreignKey({ name: 'ssh_workstation_connection_fk', columns: [t.orgId, t.connectionId], foreignColumns: [cloudConnections.orgId, cloudConnections.id] }),
+  uniqueIndex('ssh_workstation_active_user').on(t.userId).where(sql`${t.status} in ('starting','running','stopping')`),
+  index('ssh_workstation_connection_idx').on(t.connectionId, t.status),
+  check('ssh_workstation_state', sql`${t.status} in ('starting','running','stopping','stopped','failed')`),
+]);
 export const desktopSessions = pgTable('desktop_sessions', {
   id: id(), orgId: orgId(), userId: uuid('user_id').notNull(), connectionId: uuid('connection_id').notNull(),
   templateId: text('template_id').notNull().references(() => desktopTemplates.id),
@@ -90,12 +233,15 @@ export const desktopSessions = pgTable('desktop_sessions', {
   status: text('status').notNull().default('pending'), error: text('error'), idleMinutes: integer('idle_minutes').notNull(),
   createdAt: time('created_at').defaultNow().notNull(), expiresAt: time('expires_at').notNull(),
   startedAt: time('started_at'), stoppedAt: time('stopped_at'), lastActivityAt: time('last_activity_at'),
+  plan: jsonb('plan'), remoteId: text('remote_id'), dispatchedAt: time('dispatched_at'),
+  nextPollAt: time('next_poll_at').defaultNow(), workerDigest: text('worker_digest'),
+  viewerDigest: text('viewer_digest'), negotiation: jsonb('negotiation'),
   ticketDigest: text('ticket_digest'), ticketExpiresAt: time('ticket_expires_at'),
 }, t => [
   foreignKey({name:'desktop_session_connection_fk',columns:[t.orgId,t.connectionId],foreignColumns:[cloudConnections.orgId,cloudConnections.id]}),
   foreignKey({columns:[t.orgId,t.userId],foreignColumns:[users.orgId,users.id]}),
   uniqueIndex('desktop_active_user').on(t.orgId,t.userId).where(sql`${t.status} in ('pending','provisioning','starting','running','stopping')`),
-  index('desktop_by_gateway').on(t.connectionId,t.status),
+  index('desktop_by_connection').on(t.connectionId,t.status),
   check('desktop_state',sql`${t.status} in ('pending','provisioning','starting','running','stopping','stopped','failed')`),
 ]);
 
@@ -158,6 +304,7 @@ export const jobs = pgTable('jobs', {
   submissionKey: varchar('submission_key', { length: 128 }),
   submissionHash: varchar('submission_hash', { length: 64 }),
   orgId: orgId(),
+  userId: uuid('user_id'),
   deploymentId: uuid('deployment_id').notNull(),
   connectionId: uuid('connection_id'),
   connectionConfig: jsonb('connection_config'),
@@ -207,6 +354,8 @@ export const jobs = pgTable('jobs', {
     foreignColumns: [workers.orgId, workers.deploymentId, workers.id],
   }),
   foreignKey({name:'jobs_connection_fk',columns:[t.orgId,t.connectionId],foreignColumns:[cloudConnections.orgId,cloudConnections.id]}),
+  foreignKey({ name:'jobs_member_fk', columns:[t.orgId,t.userId], foreignColumns:[users.orgId,users.id] }),
+  index('jobs_team_member').on(t.orgId, t.userId),
   uniqueIndex('jobs_org_submission_key').on(t.orgId, t.submissionKey).where(sql`${t.submissionKey} is not null`),
   unique('jobs_org_id_id').on(t.orgId, t.id),
   check('jobs_priority', sql`${t.priority} between 1 and 100`),
@@ -274,6 +423,14 @@ export const gpuOffers = pgTable('gpu_offers', {
   availability: text('availability').notNull(), source: text('source').notNull(),
   updatedAt: time('updated_at').notNull(),
 }, t => [index('gpu_offers_gpu').on(t.gpu)]);
+
+export const marketplaceQuotes = pgTable('marketplace_quotes', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  source: text('source').notNull(),
+  version: text('version').notNull(),
+  quotes: jsonb('quotes').notNull(),
+  updatedAt: time('updated_at').notNull(),
+}, t => [unique('marketplace_quote_owner_source').on(t.userId, t.source)]);
 
 /** Scheduler observations expire independently of retail tariffs. */
 export const poolInventory = pgTable('pool_inventory', {

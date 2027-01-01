@@ -40,19 +40,14 @@
 !deploy/provider-runner/RUNNER.md
 !deploy/desktop/
 !deploy/desktop/README.md
-!deploy/desktop/gateway.example.json
 !deploy/desktop/coreweave.yaml
-!deploy/desktop/gateway/
-!deploy/desktop/gateway/*.py
-!deploy/desktop/gateway/connect.html
-!deploy/desktop/gateway/viewer.js
 !deploy/desktop/image/
 !deploy/desktop/image/Dockerfile
 !deploy/desktop/image/Dockerfile.dockerignore
 !deploy/desktop/image/install-art.sh
 !deploy/desktop/image/art-studio
 !deploy/desktop/image/session.sh
-!deploy/desktop/image/bridge.py
+!deploy/desktop/image/peer.py
 
 !apps/cli/
 !apps/cli/package.json
@@ -65,6 +60,7 @@
 
 !apps/worker/gpu/Dockerfile
 !apps/worker/gpu/run.py
+!apps/worker/gpu/desktop.sh
 !apps/worker/smoke/
 !apps/worker/smoke/gpu/
 !apps/worker/smoke/gpu/Dockerfile

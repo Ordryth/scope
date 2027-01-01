@@ -127,6 +127,69 @@
       "when": 1798716744376,
       "tag": "0017_remote_desktop",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798727786058,
+      "tag": "0018_direct_desktops",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798782176390,
+      "tag": "0019_runpod_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798784286359,
+      "tag": "0020_aws_notebooks",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798784875498,
+      "tag": "0021_marketplace_quotes",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798785804949,
+      "tag": "0022_remote_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798786361649,
+      "tag": "0023_ssh_workstations",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798786786520,
+      "tag": "0024_workspace_teams",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798790946542,
+      "tag": "0025_provider_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798792455830,
+      "tag": "0026_native_session_cost_safety",
+      "breakpoints": true
     }
   ]
 }

@@ -107,13 +107,18 @@ describe.skipIf(!process.env.DATABASE_URL)('customer-funded admission', () => {
     await expect(service.update(org.id,ids[0],{containerImage:'other'})).rejects.toThrow(/read-only/);
     const quote = await estimateConnected(db.db,org.id,conn.id,dep,{},options);
     expect(quote.estimates[0]).toMatchObject({gpuType:'a10g',isSpot:false});
+    const pair = await prepareFirstDeployment(db.db,org.id,image,'a10g',2);
+    expect(pair).not.toBe(ids[0]);
+    expect(await prepareFirstDeployment(db.db,org.id,image,'l4',2)).not.toBe(pair);
+    await service.update(org.id,pair,{status:'deleted'});
+    expect(await prepareFirstDeployment(db.db,org.id,image,'a10g',2)).not.toBe(pair);
     expect(await db.db.select().from(jobs).where(eq(jobs.orgId,org.id))).toHaveLength(0);
   });
   test('only the owning workspace can prepare or inspect its connected example', async () => {
     const [other] = await db.db.insert(organizations).values({name:'Isolated tester'}).returning();
     const headers = async (orgId) => {
       const value = 'sk_test_' + randomUUID();
-      await db.db.insert(apiKeys).values({orgId,keyHash:createHash('sha256').update(value).digest('hex'),scopes:['*']});
+      await db.db.insert(apiKeys).values({orgId,keyPrefix:value.slice(0,10),keyHash:createHash('sha256').update(value).digest('hex'),scopes:['*']});
       return {authorization:'Bearer ' + value};
     };
     process.env.SCOPE_TRUSTED_PRINCIPAL = 'arn:aws:iam::111111111111:role/test';

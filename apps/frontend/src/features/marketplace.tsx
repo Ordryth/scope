@@ -1,5 +1,5 @@
 import { preferences } from '../lib/browser-storage';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useSearchParams } from '../lib/search-params';
@@ -101,7 +101,9 @@ function normalizeGpuName(name: string) {
 
 export function Market({ initialCatalog, initialDetail, fetchedAt }: { initialCatalog?: GpuCatalog; initialDetail?: GpuDetail; fetchedAt?: number }) {
   const [view, setView] = useState<'prices' | 'hardware' | 'status'>('prices');
-  const id = useRouter().query.id as string | undefined;
+  const router = useRouter();
+  const id = router.query.id as string | undefined;
+  const query = typeof router.query.q === 'string' ? router.query.q.slice(0, 100) : '';
   const pricesVisible = !id && view === 'prices';
   const hardware = useHardware(!id && view === 'hardware');
   const q = usePricing(pricesVisible);
@@ -109,11 +111,12 @@ export function Market({ initialCatalog, initialDetail, fetchedAt }: { initialCa
   const feeds = useApi<{
     providers: { provider: string; status: string; executionConfigured: boolean; gpus: string[] }[];
   }>('/providers', 120000, !id && view === 'status');
-  const [search, setSearch] = useState(''),
+  const [search, setSearch] = useState(query),
     [cloud, setCloud] = useState(''),
     [vram, setVram] = useState(''),
     [max, setMax] = useState(''),
     [mode, setMode] = useState<'price' | 'spotPrice'>('price');
+  useEffect(() => setSearch(query), [query]);
   const term = normalizeGpuName(search);
   const filters = new URLSearchParams();
   if (cloud) filters.set('provider', cloud);

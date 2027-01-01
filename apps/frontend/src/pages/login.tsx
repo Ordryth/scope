@@ -1,5 +1,6 @@
 import Redirect from '../components/redirect';
+import { passwordAuth } from '../lib/api';
 
 export default function SignedInLoginPage() {
-  return <Redirect href="/overview" />;
+  return <Redirect href={passwordAuth ? '/runpod' : '/overview'} />;
 }

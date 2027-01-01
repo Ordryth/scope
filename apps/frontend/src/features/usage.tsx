@@ -17,12 +17,15 @@ import {
 } from 'recharts';
 import {
   Activity,
+  ArrowRight,
   ArrowUpRight,
-  CalendarDays,
   Clock3,
   Coins,
   Download,
   Layers3,
+  Plug,
+  Search,
+  Terminal,
 } from 'lucide-react';
 import {
   agoDay,
@@ -33,13 +36,15 @@ import {
   useDeployments,
   csv,
   labels,
+  hostedSession,
   type Summary,
   type Analytics,
   type Job,
   type Page,
+  type Identity,
 } from '../lib/api';
-import { Shortcuts } from './cli-setup';
 import { Head, State, Panel, JobsTable, Empty } from '../components/ui';
+import styles from '../styles/home.module.css';
 const palette = [
   '#208463',
   '#6caeb8',
@@ -163,36 +168,45 @@ function Breakdown({ rows }: { rows: { name: string; cost: number }[] }) {
     </div>
   );
 }
-export function Overview() {
+export function Overview({ me }: { me?: Identity }) {
   const [metric, setMetric] = useState<'jobs' | 'cost'>('jobs');
+  const role = me?.user?.role;
+  const admin = role !== 'member' && role !== 'viewer';
   const today = day(),
     week = agoDay(6),
     month = monthStart();
   const a = useApi<Analytics>(
     '/usage/analytics?start=' + [week, month].sort()[0] + '&end=' + today,
-    30000,
+    30000, admin,
   );
-  const u = useApi<Summary>('/usage?start=' + month + '&end=' + today, 30000),
+  const u = useApi<Summary>('/usage?start=' + month + '&end=' + today, 30000, admin),
     j = useApi<Page<Job>>('/jobs?order=recent&limit=10', 2000),
     d = useDeployments();
+  const actions = [
+    { label: 'Compare GPU prices', detail: 'Find a GPU by model, provider, and price.', Icon: Search, href: hostedSession ? '/marketplace' : '/gpus' },
+    ...(hostedSession && role !== 'viewer' ? [{ label: 'Launch a session', detail: 'Choose a GPU and connect with SSH, Desktop, or JupyterLab.', Icon: Terminal, href: '/start' }] :
+      [{ label: 'View jobs', detail: 'Check progress, logs, and results.', Icon: Activity, href: '/jobs' }]),
+    ...(hostedSession && admin ? [{ label: 'Connect a provider', detail: 'Add a cloud account to your workspace.', Icon: Plug, href: '/connect' }] :
+      hostedSession ? [{ label: 'Your workspace', detail: 'Switch workspaces or view your spending.', Icon: Layers3, href: '/team' }] :
+      [{ label: 'Run your first job', detail: 'Choose a connection and try an example workload.', Icon: Terminal, href: '/setup/first-job' }]),
+  ];
   return (
     <>
       <Head
         title="Overview"
-        sub="Job activity, GPU time, and estimated cloud costs across your workspace."
-        actions={
-          <span className="date-pill">
-            <CalendarDays size={15} />
-            {new Date().toLocaleDateString(undefined, {
-              month: 'short',
-              day: 'numeric',
-              year: 'numeric',
-            })}
-          </span>
-        }
+        sub={me?.org.name ?? 'Your workspace'}
       />
-      <Shortcuts />
-      <State q={a}>
+      <section className={styles.quickActions} aria-label="Common actions">
+        {actions.map(({ label, detail, Icon, href }) => (
+          <Link key={href} href={href} className={styles.action}>
+            <Icon className={styles.actionIcon} size={20} strokeWidth={1.7} aria-hidden="true" />
+            <h2>{label}</h2>
+            <p>{detail}</p>
+            <ArrowRight className={styles.actionArrow} size={16} aria-hidden="true" />
+          </Link>
+        ))}
+      </section>
+      {admin && <State q={a}>
         {(a) => {
           const count = (from: string) =>
             a.daily.filter((r) => r.day >= from).reduce((s, x) => s + x.jobs, 0);
@@ -244,7 +258,7 @@ export function Overview() {
             </>
           );
         }}
-      </State>
+      </State>}
       {u.isError && <State q={u}>{() => null}</State>}
       <Panel
         title="Recent jobs"

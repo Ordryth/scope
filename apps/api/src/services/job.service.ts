@@ -2,6 +2,7 @@ import { organizations } from '@scope/db';
 import { submitConnected } from './connected-submit.js';
 import { and, asc, desc, eq, gt, lt, ne, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
+import { checkMemberBudget } from './team-usage.js';
 import type { AwsProvider } from './aws-provider.js';
 import { cloudRuns,jobPlans,runnerTasks } from '@scope/db';
 import type { Market } from '../market/config.js';
@@ -28,8 +29,9 @@ function present(j: JobRow) {
   };
 }
 
-async function get(db: Database, orgId: string, id: string) {
-  const [row] = await db.select().from(jobs).where(and(eq(jobs.id, uuidPart(id)), eq(jobs.orgId, orgId)));
+async function get(db: Database, orgId: string, id: string, userId?: string) {
+  const [row] = await db.select().from(jobs).where(and(eq(jobs.id, uuidPart(id)), eq(jobs.orgId, orgId),
+    userId ? eq(jobs.userId, userId) : undefined));
   if (!row) throw new ApiError('NOT_FOUND', 'Job not found');
   return row;
 }
@@ -69,18 +71,20 @@ export async function reconcileJobs(db: Database, queue: Queue, onFailure: (err:
 export function jobService(db: Database, queue: Queue, onFailure: (err: unknown) => void, aws?: AwsProvider, market?: Market) {
   type Body = z.output<typeof submitRequest>;
   type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
-  async function create(tx: Tx, orgId: string, body: Body, requiresConnection: boolean) {
+  async function create(tx: Tx, orgId: string, body: Body, requiresConnection: boolean, userId?: string | null) {
     const [d] = await tx.select().from(deployments).where(and(eq(deployments.id, uuidPart(body.deploymentId)),
       eq(deployments.orgId, orgId), ne(deployments.status, 'deleted'))).for('share');
     if (!d) throw new ApiError('NOT_FOUND', 'Deployment not found');
     if (d.status !== 'active') throw new ApiError('CONFLICT', 'Deployment is paused');
     if (body.options.mode === 'spot' && !body.options.allowSpot) throw new ApiError('BAD_REQUEST', 'Spot mode requires allowSpot');
-    if(body.connectionId) return submitConnected(tx,orgId,{ ...d, gpuType: body.options.gpuType ?? d.gpuType },body);
+    if(body.connectionId) return submitConnected(tx,orgId,{ ...d, gpuType: body.options.gpuType ?? d.gpuType },body,userId);
+    if (await checkMemberBudget(tx, orgId, userId))
+      throw new ApiError('CONFLICT', 'Select a connected provider for jobs with a member spending limit.');
     if (body.options.command || body.options.gpuType) throw new ApiError('BAD_REQUEST', 'Select a connection to override the GPU type');
     if(requiresConnection)throw new ApiError('CONFLICT','Connect and select a verified provider connection to run a job');
     if (market && (aws || market.pools.length)) {
       const id=randomUUID();
-      const [j]=await tx.insert(jobs).values({id,orgId,deploymentId:d.id,input:body.input,priority:body.priority,
+      const [j]=await tx.insert(jobs).values({id,orgId,userId,deploymentId:d.id,input:body.input,priority:body.priority,
         options:body.options,executionMode:body.options.mode,webhookUrl:body.webhookUrl}).returning();
       const [plan]=await tx.insert(jobPlans).values({jobId:id,deployment:d,
         deadline:body.options.mode==='batch'?new Date(Date.now()+(body.options.withinSeconds ?? 86400)*1000):null}).returning();
@@ -100,35 +104,38 @@ export function jobService(db: Database, queue: Queue, onFailure: (err: unknown)
       const id = randomUUID();
       const run = aws.prepare(id, d, body.input, body.priority);
       const pool = aws.selectPool(d);
-      await tx.insert(jobs).values({ id, orgId, deploymentId: d.id, input: body.input, priority: body.priority,
+      await tx.insert(jobs).values({ id, orgId, userId, deploymentId: d.id, input: body.input, priority: body.priority,
         executionMode: body.options.mode, options: body.options, webhookUrl: body.webhookUrl,
         maxAttempts: 3, providerUsed: 'aws', regionUsed: aws.config.region, gpuTypeUsed: pool.gpu, executionGpuCount: d.gpuCount });
       await tx.insert(batchRuns).values(run);
       return id;
     }
-    const [job] = await tx.insert(jobs).values({ orgId, deploymentId: d.id, input: body.input, priority: body.priority,
+    const [job] = await tx.insert(jobs).values({ orgId, userId, deploymentId: d.id, input: body.input, priority: body.priority,
       executionMode: body.options.mode, options: body.options, webhookUrl: body.webhookUrl }).returning({ id: jobs.id });
     await tx.insert(queueOutbox).values({ jobId: job!.id });
     return job!.id;
   }
   return {
-    async submit(orgId: string, body: Body, submissionKey?: string) {
+    async submit(orgId: string, body: Body, submissionKey?: string, userId?: string | null) {
       const hash = submissionKey ? createHash('sha256').update(JSON.stringify(body, (_key, value: unknown) => {
         if (value && typeof value === 'object' && !Array.isArray(value))
           return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
         return value;
       })).digest('hex') : undefined;
       const id = await db.transaction(async tx => {
-        const [org]=await tx.select({required:organizations.requiresConnection}).from(organizations).where(eq(organizations.id,orgId)).for('update');
+        const [org] = await tx.select({ required: organizations.requiresConnection, archivedAt: organizations.archivedAt })
+          .from(organizations).where(eq(organizations.id, orgId)).for('update');
+        if (!org || org.archivedAt) throw new ApiError('FORBIDDEN', 'Workspace is inactive.');
         if (submissionKey) {
-          const [saved] = await tx.select({ id: jobs.id, hash: jobs.submissionHash }).from(jobs)
+          const [saved] = await tx.select({ id: jobs.id, hash: jobs.submissionHash, userId: jobs.userId }).from(jobs)
             .where(and(eq(jobs.orgId, orgId), eq(jobs.submissionKey, submissionKey)));
           if (saved) {
+            if (saved.userId && saved.userId !== userId) throw new ApiError('CONFLICT', 'This Idempotency-Key is already in use.');
             if (saved.hash !== hash) throw new ApiError('CONFLICT', 'This Idempotency-Key was already used for different job parameters.');
             return saved.id;
           }
         }
-        const created = await create(tx, orgId, body, !!org?.required);
+        const created = await create(tx, orgId, body, org.required, userId);
         if (submissionKey) await tx.update(jobs).set({ submissionKey, submissionHash: hash }).where(eq(jobs.id, created));
         return created;
       });
@@ -138,9 +145,10 @@ export function jobService(db: Database, queue: Queue, onFailure: (err: unknown)
       try { if (aws) await advanceBatchJob(db, aws, id); else await synchronize(db, queue, id); } catch (err) { onFailure(err); }
       return present(await get(db, orgId, 'job_' + id));
     },
-    async get(orgId: string, id: string) { return present(await get(db, orgId, id)); },
-    async list(orgId: string, page: Page & { status?: JobState; order?: 'recent';deploymentId?:string;provider?:string;start?:string;end?:string;search?:string }) {
-      const filters=and(eq(jobs.orgId,orgId),page.status?eq(jobs.status,page.status):undefined,
+    async get(orgId: string, id: string, userId?: string) { return present(await get(db, orgId, id, userId)); },
+    async list(orgId: string, page: Page & { status?: JobState; order?: 'recent';deploymentId?:string;provider?:string;start?:string;end?:string;search?:string }, userId?: string) {
+      const owner = userId ? eq(jobs.userId, userId) : undefined;
+      const filters=and(eq(jobs.orgId,orgId),owner,page.status?eq(jobs.status,page.status):undefined,
         page.deploymentId?eq(jobs.deploymentId,uuidPart(page.deploymentId)):undefined,
         page.provider?eq(jobs.providerUsed,page.provider):undefined,
         page.start?sql`${jobs.createdAt} >= ${new Date(page.start).toISOString()}`:undefined,
@@ -152,7 +160,8 @@ export function jobService(db: Database, queue: Queue, onFailure: (err: unknown)
         const rows = await db.select().from(jobs).where(and(eq(jobs.orgId, orgId),
           filters,
           cursor ? sql`(${jobs.createdAt}, ${jobs.id}) ${page.before ? sql`>` : sql`<`}
-            (select created_at, id from jobs where id = ${uuidPart(cursor)} and org_id = ${orgId})` : undefined))
+            (select created_at, id from jobs where id = ${uuidPart(cursor)} and org_id = ${orgId}
+            ${owner ? sql`and ${owner}` : sql``})` : undefined))
           .orderBy(direction(jobs.createdAt), direction(jobs.id)).limit(page.limit + 1);
         return pageResult(rows.map(present), page);
       }
@@ -163,10 +172,10 @@ export function jobService(db: Database, queue: Queue, onFailure: (err: unknown)
         .orderBy((page.before ? desc : asc)(jobs.id)).limit(page.limit + 1);
       return pageResult(rows.map(present), page);
     },
-    async cancel(orgId: string, publicId: string) {
+    async cancel(orgId: string, publicId: string, userId?: string) {
       const id = uuidPart(publicId);
       await db.transaction(async tx => {
-        const where = and(eq(jobs.id, id), eq(jobs.orgId, orgId));
+        const where = and(eq(jobs.id, id), eq(jobs.orgId, orgId), userId ? eq(jobs.userId, userId) : undefined);
         const [job] = await tx.select().from(jobs).where(where).for('update');
         if (!job) throw new ApiError('NOT_FOUND', 'Job not found');
         const [plan]=await tx.select().from(jobPlans).where(eq(jobPlans.jobId,id)).for('update');
@@ -199,7 +208,7 @@ export function jobService(db: Database, queue: Queue, onFailure: (err: unknown)
         await tx.insert(queueOutbox).values({ jobId: id }).onConflictDoNothing();
       });
       try { await synchronize(db, queue, id); } catch (err) { onFailure(err); }
-      return present(await get(db, orgId, publicId));
+      return present(await get(db, orgId, publicId, userId));
     },
   };
 }

@@ -13,7 +13,7 @@ describe.skipIf(!process.env.DATABASE_URL || !process.env.REDIS_URL)('PostgreSQL
 
   async function issue(org, scopes, expiresAt) {
     const raw = 'sk_test_' + randomBytes(24).toString('hex');
-    await db.insert(apiKeys).values({ orgId: org, scopes, expiresAt, keyHash: createHash('sha256').update(raw).digest('hex') });
+    await db.insert(apiKeys).values({ orgId: org, scopes, expiresAt, keyPrefix: raw.slice(0, 10), keyHash: createHash('sha256').update(raw).digest('hex') });
     return raw;
   }
   beforeAll(async () => {

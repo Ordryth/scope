@@ -82,6 +82,11 @@ function PairedSteps({ provider, windows }: { provider: PairedProvider; windows:
       <p>Use a registry your GPU nodes can pull from. In a model project with a Dockerfile, sign in to its registry with Docker. Run <code>{scope} init</code> once if you need a scope.yaml. Replace the example repository, GPU and card count with yours.</p>
       <CopyCode label="Copy deployment command" code={`${scope} deploy --repository docker.io/YOUR_NAMESPACE/my-model --gpu ${guide.gpu} --gpu-count ${guide.cards}`} />
       <p>Set <code>pool.registries</code> to the registry hosts you use. Add the exact repository@sha256 digest printed by deploy to <code>trustedImages</code> in runner.json. Replace every remaining placeholder.</p>
+      <details><summary>Use the included CUDA example</summary>
+        <p>From the extracted runner folder, replace YOUR_NAMESPACE with your Docker Hub namespace and publish the test image.</p>
+        <CopyCode label="Copy CUDA image build" code="docker buildx build --platform linux/amd64 --push -t docker.io/YOUR_NAMESPACE/scope-smoke:v1 apps/worker/smoke/gpu" />
+        <p>Set <code>firstJobImage</code> to <code>docker.io/YOUR_NAMESPACE/scope-smoke@sha256:…</code> using the published manifest digest. Include the same reference in <code>trustedImages</code> and make sure the node can pull it. After verification, open <Link className="link" href="/setup/first-job">Run your first GPU job</Link>.</p>
+      </details>
       <h3>Verify and start the runner</h3>
       <p>Install Node.js 22 and pnpm 8.15.9 and provision a separate persistent PostgreSQL 15 database per runner. Run these commands from the extracted folder on the host with your provider credentials. The check reads provider inventory and checks output URL signing.</p>
       <CopyCode label="Copy runner check" code={pnpm + ' install --frozen-lockfile\n' + pnpm + ' -r --filter @scope/api... run build\nnode apps/api/dist/provider-runner.js --check pairing.json runner.json'} />

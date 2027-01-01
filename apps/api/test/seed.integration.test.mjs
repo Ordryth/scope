@@ -10,7 +10,8 @@ import { buildServer } from '../dist/server.js';
 
 const execute = promisify(execFile);
 const seeder = fileURLToPath(new URL('../../../packages/db/dist/seed.js', import.meta.url));
-const token = () => 'sk_test_' + randomBytes(24).toString('hex');
+// Keep this reseeding scenario separate from concurrently issued, hex-prefixed test keys.
+const token = () => 'sk_test_seed_' + randomBytes(24).toString('hex');
 const legacyDigest = key => createHash('sha256').update(key).digest('hex');
 
 test.skipIf(!process.env.DATABASE_URL)('reseeding upgrades only the matching development key and preserves its access', async () => {

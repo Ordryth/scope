@@ -1,31 +1,47 @@
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { useRouter } from 'next/router';
+import { ArrowRight, Search } from 'lucide-react';
 import { brand } from '../lib/brand';
 import Redirect from '../components/redirect';
+import styles from '../styles/home.module.css';
 
 export default function Home({ signedIn }: { signedIn: boolean }) {
-  if (process.env.NEXT_PUBLIC_AUTH_MODE === 'session' && signedIn) return <Redirect href="/overview" />;
+  const router = useRouter();
+  const [query, setQuery] = useState('');
+  if (signedIn) return <Redirect href="/overview" />;
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const term = query.trim();
+    void router.push(term ? { pathname: '/gpus', query: { q: term } } : '/gpus');
+  }
   return (
-    <section className="home-intro" aria-labelledby="home-title">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcSet="/scope-logo.png" />
-        <img src="/cat-logo-animated.svg" alt={brand.name} width={108} height={68} />
-      </picture>
-      <h1 id="home-title">Find a GPU for your next job.</h1>
-      <p>
-        SCOPE is free. Compare GPU prices and run a container in your own cloud account.
-        Your provider bills you directly for the resources you use.
-      </p>
-      <div className="home-actions">
-        <Link className="button primary" href="/gpus">
-          Browse GPUs <ArrowRight size={16} />
-        </Link>
-        <Link className="button" href="/overview">
-          {signedIn ? 'Open workspace' : 'Sign in to workspace'}
-        </Link>
-        <Link className="button" href="/setup/cli">Install the CLI</Link>
-        <Link className="button" href="/setup/mcp">Connect Claude or ChatGPT</Link>
-      </div>
-    </section>
+    <>
+      <section className={styles.hero} aria-labelledby="home-title">
+        <img src="/scope-logo.png" alt="" width={123} height={74} />
+        <h1 id="home-title">Find your next GPU.</h1>
+        <p>Compare cloud GPU prices and launch a machine in your own account.</p>
+        <form role="search" aria-label="GPU catalog" className={styles.search} onSubmit={search}>
+          <Search size={20} aria-hidden="true" />
+          <input type="search" aria-label="GPU model" placeholder="Search GPUs, for example H100"
+            name="q" value={query} onChange={event => setQuery(event.target.value)} maxLength={100} />
+          <button type="submit" className="primary">Search <ArrowRight size={15} aria-hidden="true" /></button>
+        </form>
+        <div className={styles.models} aria-label="Popular GPU models">
+          {['H100', 'A100', 'RTX 4090'].map(model => (
+            <Link key={model} href={{ pathname: '/gpus', query: { q: model } }}>{model}</Link>
+          ))}
+        </div>
+        <div className={styles.heroActions}>
+          <Link href="/gpus">Browse GPUs <ArrowRight size={15} /></Link>
+          <Link href="/overview">Open workspace <ArrowRight size={15} /></Link>
+        </div>
+      </section>
+      <footer className={styles.footer}>
+        <Link href="/setup/cli">Install the CLI</Link>
+        <Link href="/setup/mcp">MCP</Link>
+        <a href={brand.links[1].url}>GitHub</a>
+      </footer>
+    </>
   );
 }

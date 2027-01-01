@@ -14,6 +14,8 @@ Use one dedicated on-demand GPU pool, one pairing and one persistent PostgreSQL 
 | Lambda | Set LAMBDA_API_KEY on the runner. Register the SSH key named in your config and select an instance type in its actual region. Use an image with cloud-init, Python 3, Docker, NVIDIA runtime and registry access. Configure an Amazon S3 bucket and scoped AWS credentials for output. |
 | RunPod | Set RUNPOD_API_KEY privately on the runner with access to the v2 GPU catalog and pod lifecycle. Set pool.region to the data center ID and pool.instanceType to the exact GPU catalog ID. Set modelCommand to the executable and its arguments inside the approved Python 3 image. Set hourlyMicros to the maximum allowed price per GPU-hour in millionths of USD. Provide an S3 bucket and scoped output credentials. The runner rechecks regional capacity and rate before launching. Pods terminate when the supervisor exits and have a provider-side stop deadline. |
 
+On a self-hosted API without AWS role connections, set `SCOPE_PAIRED_RUNNERS_ENABLED=true` and `SCOPE_PUBLIC_ORIGIN` to the public HTTPS API origin, then restart the API. The hosted AWS role configuration already enables pairing.
+
 ## Start the runner
 
 1. Install Node 22 and pnpm 8.15.9. Install dependencies and build the runner.
@@ -64,7 +66,16 @@ For the CLI, build the included client with `pnpm --filter @scope/cli build`. Us
 
 ### Verify a paired GPU
 
-Build the CUDA smoke model from `apps/worker/smoke/gpu/Dockerfile` and push it to a registry the selected runner can pull from. Approve the immutable digest in `trustedImages` and create a deployment using that digest and the runner’s GPU type and card count. With the runner online, replace `MODEL`, `CONNECTION_ID` and `UNIQUE_RUN_ID` below. Use a new request ID for each intended verification.
+From the extracted runner folder, build the included CUDA model and push it to a registry your GPU nodes can read. Replace `YOUR_NAMESPACE` with your Docker Hub namespace or use your own registry.
+
+```sh
+docker buildx build --platform linux/amd64 --push -t docker.io/YOUR_NAMESPACE/scope-smoke:v1 apps/worker/smoke/gpu
+docker buildx imagetools inspect docker.io/YOUR_NAMESPACE/scope-smoke:v1
+```
+
+Use the published manifest digest to form `docker.io/YOUR_NAMESPACE/scope-smoke@sha256:…`. Add that full reference to `trustedImages` and set the optional top-level `firstJobImage` to the same reference in `runner.json`. Restart the runner. Older configurations can continue to run existing deployments.
+
+In the dashboard choose **Setup → Run your first GPU job**, select the connection, then **Prepare example and estimate**. Check the GPU count and spending reservation before choosing **Run**. The preparation step registers a reusable deployment for the runner's GPU type and count. For a CLI run, replace `MODEL`, `CONNECTION_ID` and `UNIQUE_RUN_ID` below. Use a new request ID for each intended verification.
 
 ```sh
 scope connections
@@ -73,3 +84,17 @@ scope run MODEL --connection CONNECTION_ID --no-spot --request-id UNIQUE_RUN_ID 
 ```
 
 Open the completed job in the dashboard, download its archive and check `result.json` for the GPU name and `gpuValue` equal to 42. Match the execution to your provider console and its usage entry in SCOPE. Repeat with a separate deployment and connection for each provider you want to verify.
+
+For interactive workspaces, the same connection runner handles desktop launch and cleanup. See the [GPU desktop operator guide](https://github.com/Ordryth/scope/tree/main/deploy/desktop) for image approval, disk sizing and browser connectivity.
+
+## Dedicated SSH workstations
+
+Lambda, GCP, and Azure runners can add a `workstation` object to their existing `runner.json`. Update the API and paired runner together. The normal provider check still verifies the underlying pool. Workstation launches use the pool's on-demand instance type and region as dedicated VMs, and the runner's quoted hourly rate should reflect those VMs. Users supply an OpenSSH public key for the `ubuntu` login.
+
+| Provider | `workstation` fields | Provider setup |
+| --- | --- | --- |
+| Lambda | `provider: "lambda"`, `diskGb` | Use an Ubuntu GPU image that accepts user data and register the key named by `pool.sshKey`. Set `diskGb` to the instance's included storage. |
+| GCP | `provider: "gcp"`, `diskGb`, `zone`, `subnet`, `sshTag` | Set `subnet` to `projects/PROJECT/regions/REGION/subnetworks/SUBNET`. Use an Ubuntu GPU boot image with the Google guest agent and NVIDIA drivers. The runner creates Compute Engine VMs without an instance service account. Configure a firewall rule targeting `sshTag` for TCP 22 from the client CIDRs that need access. |
+| Azure | `provider: "azure"`, `diskGb`, `subscription`, `resourceGroup`, `subnetId`, `image` | Use the full Azure subnet resource ID and an Ubuntu GPU image reference with `publisher`, `offer`, `sku`, and `version`. The runner's Azure identity needs ARM access to create and remove VMs, network interfaces and public IPs in that resource group, and to join the subnet. Configure an NSG to allow TCP 22 from the client CIDRs that need access. |
+
+Set `diskGb` to an integer of at least 50. Keep the runner and its persistent database online. It uses the workstation ledger to reconcile interrupted launches and release resources at the one-hour session deadline.

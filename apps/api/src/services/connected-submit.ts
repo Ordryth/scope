@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { calculateCostMicros } from '@scope/core';
-import { organizations, batchRuns, cloudConnections, deployments, jobPlans, jobs, spotAttempts, type Database } from '@scope/db';
+import { batchRuns, cloudConnections, deployments, jobPlans, jobs, spotAttempts, type Database } from '@scope/db';
 import { ApiError, jobOptions, submitRequest } from '@scope/shared';
 import { AwsProvider } from './aws-provider.js';
 import { estimate } from './pricing.service.js';
-import { recordedCloudCost } from './usage.service.js';
+import { reserveWorkspace } from './workspace-budget.js';
+import { checkMemberBudget } from './team-usage.js';
 import { approvedImage, connection, awsCredentials, executorConfig, quotaCheck } from './connections.js';
 import { runnerQuote, submitRunner } from './runner-jobs.js';
 import { connectedSpotPrices } from './aws-spot.js';
@@ -92,54 +93,6 @@ function executionBudget(d: Deployment, { p }: Pool, o: Options) {
     reserve: (attemptCost(d, p.hourlyMicros) * attempts + (fallback ? attemptCost(d, p.demandMicros) : 0)).toFixed(6),
   };
 }
-export async function reserveWorkspace(tx: Tx, orgId: string, reserve: string, maxCostUsd?: number, maxDailyCostUsd?: number) {
-    const [org] = await tx.select({preferences:organizations.gpuPreferences}).from(organizations)
-      .where(eq(organizations.id,orgId)).for('update');
-    const limits = org?.preferences ?? {};
-    // Desktops and jobs draw on the same workspace concurrency and spending limits.
-    const desktopSpend = (period: 'day'|'month') => sql`(select coalesce(sum(hourly_usd *
-      greatest(0,extract(epoch from (coalesce(stopped_at,greatest(expires_at,now())) -
-        greatest(coalesce(started_at,case when stopped_at is null then created_at else stopped_at end),
-          date_trunc(${period},now() at time zone 'UTC') at time zone 'UTC'))))/3600),0)
-      from desktop_sessions where org_id=${orgId} and (stopped_at is null or stopped_at >=
-        date_trunc(${period},now() at time zone 'UTC') at time zone 'UTC'))`;
-    if (typeof limits.budget_limit_per_job === 'number' && Number(reserve) > limits.budget_limit_per_job)
-      throw new ApiError('CONFLICT','Projected charge exceeds the workspace per-job GPU budget.');
-    const daily = Math.min(maxDailyCostUsd ?? Infinity, Number(limits.budget_limit_daily ?? Infinity));
-    if (Number.isFinite(daily)) {
-      const [day] = await tx.execute(sql`select
-        (select coalesce(sum(reserved_usd),0) from jobs where org_id=${orgId} and status in ('pending','queued','running','interrupted')) +
-        (select coalesce(sum(${recordedCloudCost}),0) from usage_records where org_id=${orgId}
-          and recorded_at >= date_trunc('day',now() at time zone 'UTC') at time zone 'UTC') + ${desktopSpend('day')} as committed`);
-      if (Number(day?.committed) + Number(reserve) > daily)
-        throw new ApiError('CONFLICT','Daily GPU budget would be exceeded including active job reservations.');
-    }
-    const cap = z.coerce
-      .number()
-      .positive()
-      .parse(process.env.SCOPE_WORKSPACE_MONTHLY_USD ?? 100);
-    const maxJobs = z.coerce
-      .number()
-      .int()
-      .positive()
-      .parse(process.env.SCOPE_WORKSPACE_ACTIVE_JOBS ?? 2);
-    const [totals] = await tx.execute(sql`select count(*)::int + (select count(*) from desktop_sessions where org_id=${orgId}
-        and stopped_at is null) as active,coalesce(sum(reserved_usd),0) + ${desktopSpend('month')} +
-        (select coalesce(sum(${recordedCloudCost}),0) from usage_records where org_id=${orgId}
-        and recorded_at >= date_trunc('month',now() at time zone 'UTC') at time zone 'UTC') as spent
-        from jobs where org_id=${orgId} and status in ('pending','queued','running','interrupted')`);
-    if (Number(totals?.active) >= maxJobs)
-      throw new ApiError('CONFLICT', 'Workspace active job limit reached');
-    if (
-      Number(reserve) + Number(totals?.spent) > cap ||
-      (maxCostUsd !== undefined && Number(reserve) > maxCostUsd)
-    )
-      throw new ApiError(
-        'CONFLICT',
-        'Maximum projected execution charges exceed the workspace or job budget',
-      );
-}
-
 export async function estimateConnected(
   db: Database,
   orgId: string,
@@ -174,6 +127,7 @@ export async function submitConnected(
   orgId: string,
   d: typeof deployments.$inferSelect,
   body: z.output<typeof submitRequest>,
+  userId?: string | null,
 ) {
   const [c] = await tx
     .select()
@@ -188,7 +142,7 @@ export async function submitConnected(
     )
     .for('share');
   if (!c) throw new ApiError('CONFLICT', 'Select a verified provider connection owned by this workspace');
-  if (c.provider !== 'aws') return submitRunner(tx, c, d, body);
+  if (c.provider !== 'aws') return submitRunner(tx, c, d, body, userId);
   const config = await executorConfig(c);
   const o = body.options;
   const credentials = awsCredentials(c);
@@ -197,8 +151,9 @@ export async function submitConnected(
     const selected = await selectConnectedPool(config, c, d, o);
     const { attempts, reserve } = executionBudget(d, selected, o);
     await reserveWorkspace(tx, orgId, reserve, o.maxCostUsd, o.maxDailyCostUsd);
+    await checkMemberBudget(tx, orgId, userId, Number(reserve));
     const [j] = await tx.insert(jobs).values({
-      orgId, deploymentId: d.id, connectionId: c.id, connectionConfig: config, reservedUsd: reserve,
+      orgId, userId, deploymentId: d.id, connectionId: c.id, connectionConfig: config, reservedUsd: reserve,
       input: body.input, priority: body.priority, options: o, executionMode: o.mode,
       webhookUrl: body.webhookUrl, maxAttempts: attempts,
     }).returning();

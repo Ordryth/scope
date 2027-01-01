@@ -1,3 +1,8 @@
+variable "desktop" {
+  description = "Optional browser desktop delivery. Supply published template digests, the TURN URI and the ARN of its plaintext REST-auth secret."
+  type        = object({ images = map(string), turn_url = string, turn_secret_arn = string })
+  default     = null
+}
 variable "name" { type = string }
 variable "region" { type = string }
 variable "vpc" { type = string }
@@ -204,6 +209,13 @@ resource "aws_iam_role_policy" "password" {
   role   = aws_iam_role.execution.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_db_instance.web.master_user_secret[0].secret_arn }] })
 }
+resource "aws_iam_role_policy" "desktop_turn" {
+  count = var.desktop == null ? 0 : 1
+  role  = aws_iam_role.execution.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [{
+    Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = var.desktop.turn_secret_arn
+  }] })
+}
 resource "aws_iam_role_policy" "gcp_pricing" {
   count = var.gcp_billing_secret == null ? 0 : 1
   name  = "gcp-billing-catalog"
@@ -277,9 +289,15 @@ resource "aws_ecs_task_definition" "web" {
       name         = "api"
       command      = ["node", "packages/db/hosted.mjs", "api"]
       portMappings = [{ containerPort = 3001 }]
-      secrets = concat(local.backend.secrets, var.gcp_billing_secret == null ? [] : [{
-        name      = "SCOPE_GCP_BILLING_KEY"
-        valueFrom = var.gcp_billing_secret.json_key == null ? var.gcp_billing_secret.arn : "${var.gcp_billing_secret.arn}:${var.gcp_billing_secret.json_key}::"
+      environment = concat(local.backend.environment, var.desktop == null ? [] : [
+        { name = "SCOPE_DESKTOP_TURN_URL", value = var.desktop.turn_url },
+        { name = "SCOPE_DESKTOP_IMAGES", value = jsonencode(var.desktop.images) }
+      ])
+      secrets = concat(local.backend.secrets, var.desktop == null ? [] : [
+        { name = "SCOPE_DESKTOP_TURN_SECRET", valueFrom = var.desktop.turn_secret_arn }
+        ], var.gcp_billing_secret == null ? [] : [{
+          name      = "SCOPE_GCP_BILLING_KEY"
+          valueFrom = var.gcp_billing_secret.json_key == null ? var.gcp_billing_secret.arn : "${var.gcp_billing_secret.arn}:${var.gcp_billing_secret.json_key}::"
       }])
     }),
     merge(local.backend, { name = "webhooks", command = ["node", "packages/db/hosted.mjs", "webhooks"] }),

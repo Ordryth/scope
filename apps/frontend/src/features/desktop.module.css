@@ -1,0 +1,103 @@
+.page :global(.page-head) {
+  margin-bottom: 24px;
+}
+.gpus, .sessionList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gpus {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.gpu {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+}
+.gpu + .gpu, .sessionList li + li {
+  border-top: 1px solid var(--line);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  background: #f3f5f4;
+  color: #454b49;
+}
+.machine {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.machine strong {
+  margin-right: 9px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.machine span, .machine small, .rate small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.machine small {
+  display: block;
+  margin-top: 3px;
+}
+.rate {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 600;
+}
+.rate small {
+  margin-left: 2px;
+}
+.gpu button {
+  min-height: 38px;
+}
+.empty, .issue, .error {
+  margin: 12px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.error {
+  color: #9c2828;
+}
+.sessions {
+  margin-top: 28px;
+}
+.sessions h2 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+.sessionList a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+}
+.sessionList a > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .gpu {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 16px;
+  }
+  .icon {
+    display: none;
+  }
+  .machine {
+    grid-column: 1 / -1;
+  }
+  .gpu button {
+    min-height: 44px;
+  }
+}

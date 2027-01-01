@@ -33,14 +33,13 @@ try{
     for (const item of readdirSync(dir, { withFileTypes: true }))
       if (item.isFile() && item.name.endsWith('.tf')) copy(join(dir, item.name));
   }
-  for (const name of ['gpu/Dockerfile','gpu/run.py','smoke/gpu/Dockerfile','smoke/gpu/smoke.py']) copy('apps/worker/'+name);
+  for (const name of ['gpu/Dockerfile','gpu/run.py','gpu/desktop.sh','smoke/gpu/Dockerfile','smoke/gpu/smoke.py']) copy('apps/worker/'+name);
   for (const context of ['gpu', 'smoke/gpu']) {
     for (const notice of ['LICENSE', 'NOTICE']) copy(notice, 'apps/worker/'+context+'/'+notice);
   }
   copy('deploy/provider-runner/RUNNER.md','RUNNER.md');
-  for (const f of ['README.md','gateway.example.json','coreweave.yaml','gateway/agent.py','gateway/server.py','gateway/providers.py',
-    'gateway/connect.html','gateway/viewer.js','image/Dockerfile','image/Dockerfile.dockerignore','image/session.sh',
-    'image/bridge.py','image/install-art.sh','image/art-studio']) copy('deploy/desktop/'+f);
+  for (const f of ['README.md','coreweave.yaml','image/Dockerfile','image/Dockerfile.dockerignore','image/session.sh',
+    'image/peer.py','image/install-art.sh','image/art-studio']) copy('deploy/desktop/'+f);
   mkdirSync('apps/api/dist',{recursive:true});
   execFileSync('tar',['-czf',temporary,'-C',stage,'.']);
   renameSync(temporary,archive);

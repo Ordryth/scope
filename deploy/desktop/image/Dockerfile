@@ -11,9 +11,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends xfce4 xfce4-ter
     && echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/google.gpg] https://dl.google.com/linux/chrome/deb stable main' > /etc/apt/sources.list.d/google-chrome.list \
     && apt-get update && apt-get install -y --no-install-recommends google-chrome-stable code \
     && rm -rf /var/lib/apt/lists/* /tmp/ms.asc /tmp/google.asc \
-    && useradd --create-home --uid 10001 --shell /bin/bash desktop
+    && useradd --create-home --uid 10001 --shell /bin/bash desktop \
+    && python3 -m venv /opt/desktop-peer \
+    && /opt/desktop-peer/bin/pip install --no-cache-dir --only-binary=:all: aiortc==1.18.1 \
+    && install -d -o desktop -g desktop /home/desktop/.scope /home/desktop/Workspace
 COPY LICENSE NOTICE /usr/share/doc/scope-desktop/
-COPY --chmod=755 deploy/desktop/image/session.sh deploy/desktop/image/bridge.py /opt/scope/
+COPY --chmod=755 deploy/desktop/image/session.sh deploy/desktop/image/peer.py /opt/scope/
 USER 10001:10001
 WORKDIR /home/desktop
 ENTRYPOINT ["/opt/scope/session.sh"]

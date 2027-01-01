@@ -57,6 +57,11 @@
       "persistent": true,
       "passThroughEnv": [
         "SCOPE_DASHBOARD_ORIGINS",
+        "SCOPE_PUBLIC_ORIGIN",
+        "SCOPE_PASSWORD_AUTH",
+        "SCOPE_RUNPOD_ENCRYPTION_KEY",
+        "SCOPE_AWS_NOTEBOOK_PRINCIPAL_ARN",
+        "SCOPE_AWS_NOTEBOOK_TEMPLATE_URL",
         "SCOPE_API_BACKGROUND_TASKS",
         "SCOPE_AWS_CONFIG_FILE",
         "SCOPE_MARKET_CONFIG_FILE",

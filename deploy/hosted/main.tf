@@ -36,6 +36,11 @@ variable "dashboard_domain" {
   type        = object({ name = string, certificate_arn = string, primary = optional(bool, false) })
   default     = null
 }
+variable "desktop" {
+  description = "Optional browser desktop delivery. Supply published template digests, the TURN URI and the ARN of its plaintext REST-auth secret."
+  type        = object({ images = map(string), turn_url = string, turn_secret_arn = string })
+  default     = null
+}
 variable "gcp_billing_secret" {
   description = "Secrets Manager reference for optional Google Cloud pricing. Use json_key for key/value secrets and kms_key_arn for a customer-managed encryption key."
   type        = object({ arn = string, json_key = optional(string), kms_key_arn = optional(string) })
@@ -79,6 +84,7 @@ module "hosted" {
   dashboard_domain     = var.dashboard_domain
   dashboard_alias      = var.dashboard_alias
   gcp_billing_secret   = var.gcp_billing_secret
+  desktop              = var.desktop
 }
 output "dashboard_url" { value = module.hosted.url }
 output "dashboard_dns_target" { value = module.hosted.dashboard_dns_target }
