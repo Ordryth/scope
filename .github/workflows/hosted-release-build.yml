@@ -17,7 +17,7 @@ jobs:
           ref: 9c78487c16d020fd6783a36c4054df26e4062cf0
       - name: Build container image for ECS
         env:
-          IMAGE: ${{{ matrix.image }}
+          IMAGE: ${{ matrix.image }}
         run: |
           docker buildx create --driver docker-container --use
           case "$IMAGE" in
@@ -30,8 +30,8 @@ jobs:
             --output "type=oci,dest=$RUNNER_TEMP/$IMAGE.tar,compression=gzip" .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{{ matrix.image }}-9c78487
-          path: ${{{ runner.temp }}/${{{ matrix.image }}.tar
+          name: ${{ matrix.image }}-9c78487
+          path: ${{ runner.temp }}/${{ matrix.image }}.tar
           if-no-files-found: error
           compression-level: 0
           retention-days: 2
