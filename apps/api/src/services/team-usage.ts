@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { organizations, users, type Database } from '@scope/db';
 import { ApiError } from '@scope/shared';
-import { recordedCloudCost } from './usage.service.js';
+import { recordedCloudCost, usageNow } from './usage.service.js';
 
 type Reader = Pick<Database, 'execute'>;
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -21,7 +21,7 @@ export async function teamUsage(db: Reader, orgId: string, userId?: string) {
   const owner = userId ? sql`and user_id=${userId}` : sql``;
   const rows = await db.execute(sql`
     with bounds as (
-      select date_trunc('month',now() at time zone 'UTC') at time zone 'UTC' as since
+      select date_trunc('month', ${usageNow} at time zone 'UTC') at time zone 'UTC' as since
     ), sessions as (
       select user_id,'runpod' as provider,hourly_usd,status,created_at,started_at,stopped_at,expires_at,
         ${minimumSeconds.runpod}::int as minimum
@@ -41,13 +41,13 @@ export async function teamUsage(db: Reader, orgId: string, userId?: string) {
     ), session_cost as (
       select user_id,provider,
         case when started_at is null then 0 else hourly_usd * greatest(0, extract(epoch from
-          greatest(coalesce(stopped_at, now()), minimum_end) - greatest(started_at, since))) / 3600 end as spent,
+          greatest(coalesce(stopped_at, ${usageNow}), minimum_end) - greatest(started_at, since))) / 3600 end as spent,
         case when status in ('pending','provisioning','starting','running','stopping') then
           hourly_usd * (case
             when expires_at is not null then greatest(0, extract(epoch from expires_at -
-              case when minimum = 0 then now()
+              case when minimum = 0 then ${usageNow}
                    when started_at is null then created_at
-                   else greatest(now(), minimum_end) end))
+                   else greatest(${usageNow}, minimum_end) end))
             when started_at is null then minimum else 0 end) / 3600 else 0 end as reserved
       from billing cross join bounds
     ), all_cost as (

@@ -1,6 +1,8 @@
 import { and, countDistinct, eq, gte, lt, sql } from 'drizzle-orm';
 import { jobs, usageRecords as usage, type Database } from '@scope/db';
 
+export const usageNow = sql`now()`;
+
 // Legacy records contain only a total. Split those using the original 25% markup.
 export const recordedCloudCost = sql`coalesce(${usage.cloudCostUsd}, ${usage.costUsd} / 1.25)`;
 

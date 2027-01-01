@@ -10,23 +10,22 @@ import { registerAwsNotebooks } from '../dist/routes/aws-notebooks.js';
 import { registerRunpod } from '../dist/routes/runpod.js';
 import { monthlyStopRequired } from '../dist/services/native-session-safety.js';
 import { checkMemberBudget, teamUsage } from '../dist/services/team-usage.js';
+import { usageNow } from '../dist/services/usage.service.js';
+
+vi.mock('../dist/services/usage.service.js', async original => ({
+  ...await original(), usageNow: sql`timestamptz '2025-05-15 12:00:00+00'`,
+}));
 
 describe.skipIf(!process.env.DATABASE_URL)('monthly session commitments', () => {
   let database;
   beforeAll(() => { database = createDatabase(process.env.DATABASE_URL); });
   afterAll(() => database.close());
 
-  const at = seconds => sql`now() + make_interval(secs => ${seconds})`;
+  const at = seconds => sql`${usageNow} + make_interval(secs => ${seconds})`;
   async function withMember(check) {
     const rollback = new Error('roll back fixtures');
     try {
       await database.db.transaction(async tx => {
-        // Freeze now() away from month rollover. The clock and fixtures roll back together.
-        const clock = sql.identifier('clock_' + randomUUID());
-        await tx.execute(sql`create schema ${clock}`);
-        await tx.execute(sql`create function ${clock}.now() returns timestamptz language sql stable
-          as $$select timestamptz '2025-05-15 12:00:00+00'$$`);
-        await tx.execute(sql`set local search_path = ${clock}, pg_catalog, public`);
         const [{ id: orgId }] = await tx.insert(organizations).values({ name: 'Session budget', monthlyLimitAction: 'stop' }).returning();
         const [{ id: userId }] = await tx.insert(users).values({
           orgId, email: randomUUID() + '@example.test', monthlyLimitCents: 10,
@@ -94,7 +93,7 @@ describe.skipIf(!process.env.DATABASE_URL)('monthly session commitments', () => 
   test('only the part of a stopped AWS minimum in the current UTC month is spent', () =>
     withMember(async ({ tx, aws, usage }) => {
       await tx.execute(sql`set local time zone 'America/Los_Angeles'`);
-      const month = sql`date_trunc('month', now(), 'UTC')`;
+      const month = sql`date_trunc('month', ${usageNow}, 'UTC')`;
       const start = sql`${month} - interval '40 seconds'`;
       await aws({ status: 'stopped', createdAt: start, startedAt: start,
         stoppedAt: sql`${month} - interval '30 seconds'`, expiresAt: sql`${month} + interval '20 seconds'` });
@@ -138,7 +137,7 @@ describe.skipIf(!process.env.DATABASE_URL)('monthly session commitments', () => 
       const origin = 'https://scope.example.test';
       const token = randomUUID();
       await tx.insert(browserSessions).values({ userId: member.userId, digest: createHash('sha256').update(token).digest('hex'),
-        expiresAt: at(600) });
+        expiresAt: sql`now() + interval '10 minutes'` });
       vi.stubEnv('SCOPE_PUBLIC_ORIGIN', origin);
       vi.stubEnv('SCOPE_OIDC_ISSUER', 'https://identity.example.test');
       vi.useFakeTimers({ toFake: ['Date'], now: session.startedAt.getTime() + elapsed * 1000 });
