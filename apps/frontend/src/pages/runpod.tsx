@@ -41,7 +41,7 @@ function duration(seconds: number) {
 }
 
 function ConnectionForm({ connected, busy, onConnect, onCancel }: {
-  connected: boolean; busy: boolean; onConnect: (apiKey: string) => void; onCancel: () => void;
+  connected: boolean; busy: boolean; onConnect: (apiKey: string) => void; onCancel?: () => void;
 }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,7 +64,7 @@ function ConnectionForm({ connected, busy, onConnect, onCancel }: {
           <button className="primary" type="submit" disabled={busy}>
             {busy ? 'Connecting…' : 'Connect Runpod'}
           </button>
-          {connected && <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>}
+          {onCancel && <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>}
         </div>
       </form>
     </section>
@@ -179,7 +179,8 @@ export default function GpuSessionsPage({ me }: { me?: Identity }) {
   const sessions = useApi<{ sessions: Session[] }>(prefixes.runpod + 'sessions', 5000, connected);
   const awsSessions = useApi<{ sessions: Session[] }>(prefixes.aws + 'sessions', 5000, awsConnected);
   const gpus = useApi<{ gpus: Gpu[] }>(prefixes.runpod + 'gpus', undefined, connected);
-  const awsGpus = useApi<{ gpus: Gpu[] }>(prefixes.aws + 'gpus', undefined, awsConnected);
+  const awsGpus = useApi<{ gpus: Gpu[]; emptyReason?: 'missing-prices' | 'missing-instance-types' | null;
+    quotas?: { g: number; p: number } | null }>(prefixes.aws + 'gpus', undefined, awsConnected);
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
@@ -228,6 +229,8 @@ export default function GpuSessionsPage({ me }: { me?: Identity }) {
         <div className={styles.actions}>
           <Link className="button" href="/marketplace">Compare GPU prices</Link>
           {canConnect && connected && !editing && <button onClick={() => setEditing(true)}>Replace Runpod API key</button>}
+          {canConnect && awsConnected && connection.isSuccess && !connected && !editing &&
+            <button onClick={() => setEditing(true)}>Connect Runpod</button>}
           {canConnect && <Link className="button" href="/connect/aws">{awsConnected ? 'Manage AWS connection' : 'Connect AWS'}</Link>}
         </div>
       </div>
@@ -250,9 +253,9 @@ export default function GpuSessionsPage({ me }: { me?: Identity }) {
         {connected && <span>Runpod connected. </span>}
         {awsConnection.data?.connection && <span>AWS connected in {awsConnection.data.connection.region}.</span>}
       </p>}
-      {canConnect && (connection.data && !connected || editing) && (
+      {canConnect && (connection.data && !connected && !awsConnected && !awsConnection.isPending || editing) && (
         <ConnectionForm connected={connected} busy={!!pending} onConnect={connect}
-          onCancel={() => { setEditing(false); setError(''); }} />
+          onCancel={editing ? () => { setEditing(false); setError(''); } : undefined} />
       )}
       {enabled.map(provider => {
         const list = providers[provider].sessions;
@@ -276,7 +279,16 @@ export default function GpuSessionsPage({ me }: { me?: Identity }) {
             const query = providers[provider].gpus;
             if (query.isPending) return <p key={provider} role="status">Loading {labels[provider]} GPUs…</p>;
             if (query.isError) return <p key={provider} className="error" role="alert">{query.error.message}</p>;
-            if (query.data?.gpus.length === 0) return <p key={provider}>No GPU offers were returned by {labels[provider]}.</p>;
+            if (query.data?.gpus.length === 0) {
+              if (provider !== 'aws') return <p key={provider}>No GPU offers were returned by {labels[provider]}.</p>;
+              const { quotas, emptyReason } = awsGpus.data ?? {};
+              return <div key={provider}>
+                <p>{emptyReason === 'missing-prices' ? 'AWS reported GPU instance types but no matching on-demand prices.' :
+                  emptyReason === 'missing-instance-types' ? 'AWS EC2 returned no supported GPU instance types for this connection.' :
+                    'No AWS GPU offers were returned for this workspace.'}</p>
+                {quotas && <p>Regional on-demand quota: {quotas.g} G-family vCPUs and {quotas.p} P-family vCPUs.</p>}
+              </div>;
+            }
           })}
           {offers.length > 0 && (
             <div className={styles.tableWrap}>

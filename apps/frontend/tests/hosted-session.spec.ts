@@ -1,5 +1,52 @@
 import { expect, test } from '@playwright/test';
 
+test('provider setup leads to the Google Cloud runner and explains empty AWS offers', async ({ page }) => {
+  const origin = 'http://127.0.0.1:5189';
+  await page.route(origin + '/v1/**', route => {
+    const { pathname: path, searchParams } = new URL(route.request().url());
+    if (path === '/v1/marketplace') {
+      return route.fulfill({ json: searchParams.get('refresh') === 'true' ? {
+        groups: [{ options: [{ id: 'example', provider: 'aws', gpu: 'A10G', instanceType: 'g5.xlarge',
+          region: 'us-east-1', connectionName: 'AWS notebooks', hourlyUsd: 1.006, launch: 'aws', accessModes: ['jupyter'] }] }],
+      } : { groups: [], connections: [{ id: 'aws', name: 'AWS notebooks', issue: 'Price refresh failed.' }] } });
+    }
+    const responses: Record<string, unknown> = {
+      '/v1/me': { org: { id: 'org_demo', name: 'Demo' }, user: { email: 'owner@example.org', role: 'owner' } },
+      '/v1/marketplace/connections': { providers: ['aws'], directProviders: ['aws'] },
+      '/v1/provider-connections': { connections: [], pricingEnabled: false },
+      '/v1/cloud-connections': { connections: [], canRouteJobs: true, supportedProviders: ['gcp'] },
+      '/v1/runpod/connection': { connection: null },
+      '/v1/aws-notebooks/connection': { enabled: true, connection: { region: 'us-east-1' } },
+      '/v1/aws-notebooks/gpus': { gpus: [], emptyReason: 'missing-prices', quotas: { g: 4, p: 0 } },
+      '/v1/aws-notebooks/sessions': { sessions: [] },
+      '/v1/sessions/workstations': { sessions: [] },
+    };
+    return Object.hasOwn(responses, path) ? route.fulfill({ json: responses[path] }) : route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto(origin + '/connect');
+  await expect(page.getByRole('link', { name: 'Set up Google Cloud runner' })).toHaveAttribute('href', '/settings/cloud-connections?provider=gcp');
+  await page.getByRole('link', { name: 'Google Cloud price comparison' }).click();
+  await expect(page.getByRole('link', { name: 'Set up Google Cloud runner' })).toBeVisible();
+  await expect(page.getByText(/price comparison connections are unavailable/i)).toBeVisible();
+  await expect(page.getByLabel('Service account JSON')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Set up Google Cloud runner' }).click();
+  await expect(page.getByRole('dialog', { name: 'Google Cloud setup' })).toBeVisible();
+  await page.goto(origin + '/runpod');
+  await expect(page.getByText(/no matching on-demand prices/)).toBeVisible();
+  await expect(page.getByText(/4 G-family vCPUs and 0 P-family vCPUs/)).toBeVisible();
+  await expect(page.getByLabel('Runpod API key')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Connect Runpod', exact: true }).click();
+  await expect(page.getByLabel('Runpod API key')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByLabel('Runpod API key')).toHaveCount(0);
+  await page.goto(origin + '/start');
+  await expect(page.getByText('AWS notebooks. Price refresh failed.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Check GPU sessions' })).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh offers' }).click();
+  await expect(page.getByRole('combobox', { name: 'GPU offer' })).toHaveValue('example');
+  await expect(page.getByText('AWS bills the account connected as AWS notebooks.')).toBeVisible();
+});
+
 test('hosted sign-in preserves a job link, explains a verified queue delay and signs out', async ({
   page,
 }) => {

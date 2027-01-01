@@ -8,7 +8,7 @@ const providerSetup = {
   runpod: { href: '/runpod', description: 'Use a Runpod API key to start Secure Cloud notebooks.' },
   aws: { href: '/connect/aws', description: 'Create a CloudFormation stack to start EC2 notebooks.' },
   lambda: { href: '/connect/lambda', description: 'Use a Lambda Cloud API key for live prices and regional capacity.' },
-  gcp: { href: '/connect/gcp', description: 'Use a service account JSON file to check Compute Engine GPU types and regional quota.' },
+  gcp: { href: '/settings/cloud-connections?provider=gcp', description: 'Pair a Google Cloud runner to launch GPUs in your project.' },
   azure: { href: '/connect/azure', description: 'Use a Microsoft Entra service principal to check VM sizes for your subscription.' },
   coreweave: { href: '/connect/coreweave', description: 'Verify access to a Kubernetes namespace and compare GPU node prices.' },
   vast: { href: '/connect/vast', description: 'Use a Vast.ai API key to compare live on-demand GPU rental offers.' },
@@ -20,7 +20,7 @@ export default function ConnectProvidersPage({ me }: { me?: Identity }) {
   return (
     <>
       <div className="page-head">
-        <div><h1>Connect providers</h1><p>Connect a cloud account to compare the GPU offers it can access.</p></div>
+        <div><h1>Connect providers</h1><p>Set up a cloud account for GPU launches or price comparison.</p></div>
         <Link className="button" href="/marketplace">GPU marketplace</Link>
       </div>
       {query.isError && <p className="error" role="alert">{query.error.message}</p>}
@@ -32,12 +32,13 @@ export default function ConnectProvidersPage({ me }: { me?: Identity }) {
           return <article className="panel" key={provider}>
             <h2>{providerLabels[provider]}</h2>
             <p>{config.description}</p>
-            {connected && <p className={styles.lowest}>Connected</p>}
+            {connected && <p className={styles.lowest}>{provider === 'gcp' ? 'Price comparison connected' : 'Connected'}</p>}
             {runner && <p className={styles.lowest}>Runner connected</p>}
             {canConnect && <div>
               <Link className="button" href={config.href}>
-                {connected ? 'Manage ' : 'Connect '}{providerLabels[provider]} <ArrowUpRight size={14} />
+                {provider === 'gcp' ? 'Set up Google Cloud runner' : (connected ? 'Manage ' : 'Connect ') + providerLabels[provider]} <ArrowUpRight size={14} />
               </Link>
+              {provider === 'gcp' && <p><Link className="link" href="/connect/gcp">Google Cloud price comparison</Link></p>}
             </div>}
           </article>;
         })}

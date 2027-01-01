@@ -81,7 +81,7 @@ export async function marketplaceSources(db: Database, user: { id: string; orgId
         };
       }));
   }));
-  if (aws) sources.push(source('aws', aws.id, 'notebook', aws.verifiedAt.toISOString(), 'AWS notebooks', async () => {
+  if (aws) sources.push(source('aws', aws.id, 'notebook', 'aws-catalog-v2:' + aws.verifiedAt.toISOString(), 'AWS notebooks', async () => {
     const { gpus } = await awsNotebooks.catalog(aws);
     return gpus.filter(gpu => gpu.vramGb > 0).map(gpu => ({
       region: gpu.region, gpu: gpu.name, instanceType: gpu.id, cards: gpu.cards, vramGb: gpu.vramGb / gpu.cards,

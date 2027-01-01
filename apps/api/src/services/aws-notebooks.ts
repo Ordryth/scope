@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
-  EC2Client, DescribeInstancesCommand, DescribeInstanceTypesCommand, DescribeInstanceTypeOfferingsCommand,
+  EC2Client, DescribeInstancesCommand, paginateDescribeInstanceTypes, paginateDescribeInstanceTypeOfferings,
   CreateTagsCommand, RunInstancesCommand, TerminateInstancesCommand,
 } from '@aws-sdk/client-ec2';
 import { fromTemporaryCredentials } from '@aws-sdk/credential-providers';
-import { GetProductsCommand, PricingClient } from '@aws-sdk/client-pricing';
+import { paginateGetProducts, PricingClient } from '@aws-sdk/client-pricing';
 import { GetServiceQuotaCommand, ServiceQuotasClient } from '@aws-sdk/client-service-quotas';
 import { DescribeInstanceInformationCommand, GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
@@ -97,7 +97,8 @@ async function verify(c: Trust) {
 async function prices(region: string, types: readonly NotebookInstance[]) {
   const pricing = new PricingClient({ region: 'us-east-1', maxAttempts: 2 });
   try {
-    const response = await pricing.send(new GetProductsCommand({
+    const entries = new Map<string, number>();
+    for await (const response of paginateGetProducts({ client: pricing, pageSize: 100, stopOnSameToken: true }, {
       ServiceCode: 'AmazonEC2',
       Filters: [
         ...Object.entries({ regionCode: region, operatingSystem: 'Linux', tenancy: 'Shared',
@@ -105,10 +106,7 @@ async function prices(region: string, types: readonly NotebookInstance[]) {
           .map(([Field, Value]) => ({ Type: 'TERM_MATCH' as const, Field, Value })),
         { Type: 'ANY_OF', Field: 'instanceType', Value: types.join(',') },
       ],
-      MaxResults: 100,
-    }));
-    const entries = new Map<string, number>();
-    for (const raw of response.PriceList ?? []) {
+    })) for (const raw of response.PriceList ?? []) {
       const item = JSON.parse(raw) as {
         product: { attributes: { instanceType: string } };
         terms: { OnDemand: Record<string, { priceDimensions: Record<string, {
@@ -125,20 +123,29 @@ async function prices(region: string, types: readonly NotebookInstance[]) {
   }
 }
 
+async function collectPages<T>(pages: AsyncIterable<T>) {
+  const result: T[] = [];
+  for await (const page of pages) result.push(page);
+  return result;
+}
+
 async function catalog(c: NotebookConnection, instance?: NotebookInstance) {
   const ec2 = new EC2Client(options(c));
   const types = instance ? [instance] : [...instanceTypes];
   try {
-    const [specs, offerings, quotas, rates] = await Promise.all([
-      ec2.send(new DescribeInstanceTypesCommand({ Filters: [{ Name: 'instance-type', Values: types }] })),
-      ec2.send(new DescribeInstanceTypeOfferingsCommand({ LocationType: 'availability-zone', Filters: [
-        { Name: 'location', Values: [c.availabilityZone] }, { Name: 'instance-type', Values: types },
-      ] })),
+    const filters = [{ Name: 'instance-type', Values: types }];
+    const pagination = { client: ec2, stopOnSameToken: true };
+    const [specPages, offeringPages, quotas, rates] = await Promise.all([
+      collectPages(paginateDescribeInstanceTypes(pagination, { Filters: filters })),
+      collectPages(paginateDescribeInstanceTypeOfferings(pagination, { LocationType: 'availability-zone',
+        Filters: [{ Name: 'location', Values: [c.availabilityZone] }, ...filters] })),
       vcpuQuotas(c),
       prices(c.region, types),
     ]);
-    const offered = new Set(offerings.InstanceTypeOfferings?.map(item => item.InstanceType));
-    const gpus = (specs.InstanceTypes ?? []).flatMap(spec => {
+    const offered = new Set(offeringPages.flatMap(page => (page.InstanceTypeOfferings ?? []).map(item => item.InstanceType)));
+    const specs = specPages.flatMap(page => page.InstanceTypes ?? [])
+      .filter(spec => spec.InstanceType && spec.GpuInfo?.Gpus?.[0]?.Name && spec.VCpuInfo?.DefaultVCpus);
+    const gpus = specs.flatMap(spec => {
       const id = spec.InstanceType, gpu = spec.GpuInfo?.Gpus?.[0], vcpus = spec.VCpuInfo?.DefaultVCpus;
       if (!id || !gpu?.Name || !vcpus) return [];
       const hourlyUsd = rates.get(id);
@@ -154,7 +161,8 @@ async function catalog(c: NotebookConnection, instance?: NotebookInstance) {
         available: !unavailable, unavailable,
       }];
     }).sort((a, b) => a.hourlyUsd - b.hourlyUsd);
-    return { gpus, quotas };
+    const emptyReason = gpus.length ? null : specs.length ? 'missing-prices' : 'missing-instance-types';
+    return { gpus, quotas, emptyReason };
   } finally {
     ec2.destroy();
   }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { useMutation } from '@tanstack/react-query';
 import { BookOpen, Monitor, Terminal } from 'lucide-react';
 import { cache, request, useApi, type Identity } from '../lib/api';
 import { preferences } from '../lib/browser-storage';
@@ -21,6 +22,11 @@ type LaunchOffer = {
   accessModes?: AccessMode[];
   diskGb?: number;
 };
+type LaunchCatalog = {
+  groups: { options: LaunchOffer[] }[];
+  connections?: { id: string; name: string; issue: string | null }[];
+};
+const catalogPath = '/marketplace?sort=price';
 const methods = {
   desktop: { Icon: Monitor, summary: 'Use a Linux desktop in your browser.' },
   ssh: { Icon: Terminal, summary: 'Connect from a local terminal or VS Code.' },
@@ -39,7 +45,14 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
   const slot = workstationKeySlot(me);
   useEffect(() => { if (slot) setPublicKey(preferences.getItem(slot) ?? ''); }, [slot]);
   const [error, setError] = useState('');
-  const market = useApi<{ groups: { options: LaunchOffer[] }[] }>('/marketplace?sort=price', 300_000);
+  const market = useApi<LaunchCatalog>(catalogPath, 300_000);
+  const refresh = useMutation({
+    mutationFn: () => request<LaunchCatalog>(catalogPath + '&refresh=true'),
+    onSuccess: async value => {
+      await cache.cancelQueries({ queryKey: [catalogPath] });
+      cache.setQueryData([catalogPath], value);
+    },
+  });
   const offers = (market.data?.groups ?? []).flatMap(group => group.options)
     .filter(offer => !offer.stale && offer.launch && offer.accessModes?.length);
   const { gpu, provider } = router.query;
@@ -84,13 +97,21 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
   return <>
     <div className="page-head">
       <div><h1>Start GPU</h1><p>Choose a GPU and how you want to connect.</p></div>
-      <Link className="button" href="/marketplace">Compare prices</Link>
+      <div className={styles.actions}>
+        <Link className="button" href="/marketplace">Compare prices</Link>
+        <button type="button" onClick={() => refresh.mutate()} disabled={pending || refresh.isPending || market.isFetching}>
+          {refresh.isPending ? 'Refreshing…' : 'Refresh offers'}
+        </button>
+      </div>
     </div>
     {market.isPending && <p role="status">Loading GPU offers…</p>}
-    {market.isError && <p role="alert" className="error">{market.error.message}{' '}
-      <button onClick={() => void market.refetch()}>Retry</button></p>}
+    {(refresh.error || market.isError) && <p role="alert" className="error">{refresh.error?.message ?? market.error?.message}</p>}
+    {market.data?.connections?.filter(connection => connection.issue).map(connection => (
+      <p key={connection.id} className="notice" role="status">{connection.name}. {connection.issue}</p>
+    ))}
     {market.isSuccess && !offers.length && <div className="notice">
-      No connected accounts have a GPU available for remote access. <Link className="link" href="/connect">Connect providers</Link>
+      No offers are ready for remote access. <Link className="link" href="/runpod">Check GPU sessions</Link>
+      {' · '}<Link className="link" href="/connect">Connect providers</Link>
     </div>}
     {offers.length > 0 && <form onSubmit={start} className={styles.launchForm}>
       <label className={styles.field}>
@@ -134,6 +155,7 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
       </label>}
       {offer && <section className={`panel ${styles.machine}`}>
         <h2>Machine</h2>
+        <p>{providerLabels[offer.provider]} bills the account connected as {offer.connectionName}.</p>
         {offer.launch === 'runpod' && <p>Ubuntu 22.04, CUDA 12.4, Python 3 and root access.</p>}
         {offer.launch === 'aws' && <p>Ubuntu with NVIDIA drivers and sudo access. Connect through AWS Session Manager.</p>}
         {offer.launch === 'desktop' && <p>Isolated Linux desktop on your paired runner. The session can run for up to one hour.</p>}
