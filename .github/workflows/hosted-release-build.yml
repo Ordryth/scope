@@ -1,0 +1,37 @@
+name: Build hosted release images
+on:
+  push:
+    branches: [release/hosted-9c78487]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        image: [api, dashboard]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9c78487c16d020fd6783a36c4054df26e4062cf0
+      - name: Build container image for ECS
+        env:
+          IMAGE: ${{{ matrix.image }}
+        run: |
+          docker buildx create --driver docker-container --use
+          case "$IMAGE" in
+            api) dockerfile=deploy/dashboard-api/Dockerfile ;;
+            dashboard) dockerfile=apps/frontend/Dockerfile ;;
+          esac
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+            --file "$dockerfile" --build-arg NEXT_PUBLIC_AUTH_MODE=session \
+            --build-arg NEXT_PUBLIC_SITE_URL=https://scope.imagica.co.in \
+            --output "type=oci,dest=$RUNNER_TEMP/$IMAGE.tar,compression=gzip" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{{ matrix.image }}-9c78487
+          path: ${{{ runner.temp }}/${{{ matrix.image }}.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
