@@ -10,7 +10,7 @@ import { externalId } from '../services/connections.js';
 import { sessionUser } from './identity.js';
 import { accessMode, awsAccess, awsAccessModes } from '../services/remote-access.js';
 import { lockWorkspaceAdmin, requireGpuAccess, requireWorkspaceAdmin } from '../middleware/auth.js';
-import { checkMemberBudget } from '../services/team-usage.js';
+import { checkMemberBudget, extensionCostUsd, minimumSeconds } from '../services/team-usage.js';
 import { checkLaunchReplay, defaultRuntimeMinutes, extensionRequest, launchPending, monthlyStopRequired, nativeIntent, nextDeadline,
   reconciliationDelay, runtimeMinutes, stopPending } from '../services/native-session-safety.js';
 
@@ -18,7 +18,7 @@ type Session = typeof sessions.$inferSelect;
 const region = z.enum(awsNotebookRegions);
 const idParams = z.object({ id: z.string().uuid() });
 const active = ['starting', 'running', 'stopping'] as const;
-const billingMinimumSeconds = 60;
+const billingMinimumSeconds = minimumSeconds.aws;
 const isActive = (s: Session) => active.some(status => status === s.status);
 const activeFilter = (userId: string) => and(eq(sessions.userId, userId), inArray(sessions.status, [...active]));
 const missing = () => new ApiError('NOT_FOUND', 'AWS notebook session not found.');
@@ -317,9 +317,9 @@ export function registerAwsNotebooks(app: FastifyInstance, db: Database, service
       if (s.status !== 'running' || !s.instanceId || s.expiresAt <= new Date())
         throw new ApiError('CONFLICT', 'Only a running session can be extended.');
       if (s.expiresAt.getTime() !== Date.parse(expectedExpiresAt)) throw new ApiError('CONFLICT', 'The deadline changed. Refresh before extending again.');
-      await checkMemberBudget(tx, s.orgId, s.userId, Number(s.hourlyUsd) * minutes / 60);
-      const c = await connection(s);
       const expiresAt = nextDeadline(minutes, s.expiresAt);
+      await checkMemberBudget(tx, s.orgId, s.userId, extensionCostUsd('aws', s, expiresAt));
+      const c = await connection(s);
       if (c.deadlineShutdown) await aws(() => service.extendDeadline(c, s.instanceId!, expiresAt),
         'AWS could not update its shutdown deadline. Retry before the session expires.');
       const [extended] = await tx.update(sessions).set({ expiresAt }).where(eq(sessions.id, id)).returning();

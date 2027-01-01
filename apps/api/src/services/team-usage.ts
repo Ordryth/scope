@@ -6,16 +6,29 @@ import { recordedCloudCost } from './usage.service.js';
 type Reader = Pick<Database, 'execute'>;
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
+export const minimumSeconds = { aws: 60, runpod: 1 } as const;
+
+export function extensionCostUsd(provider: keyof typeof minimumSeconds,
+  session: { startedAt: Date | null; expiresAt: Date; hourlyUsd: string }, expiresAt: Date) {
+  // A delayed launch can put the original deadline inside the minimum already billed.
+  const deadline = session.expiresAt.getTime();
+  const minimumEnd = session.startedAt ? session.startedAt.getTime() + minimumSeconds[provider] * 1000 : deadline;
+  const additionalMs = Math.max(0, expiresAt.getTime() - Math.max(deadline, minimumEnd));
+  return Number(session.hourlyUsd) * additionalMs / 3_600_000;
+}
+
 export async function teamUsage(db: Reader, orgId: string, userId?: string) {
   const owner = userId ? sql`and user_id=${userId}` : sql``;
   const rows = await db.execute(sql`
     with bounds as (
       select date_trunc('month',now() at time zone 'UTC') at time zone 'UTC' as since
     ), sessions as (
-      select user_id,'runpod' as provider,hourly_usd,status,created_at,started_at,stopped_at,expires_at,1 as minimum
+      select user_id,'runpod' as provider,hourly_usd,status,created_at,started_at,stopped_at,expires_at,
+        ${minimumSeconds.runpod}::int as minimum
         from runpod_sessions where org_id=${orgId} ${owner}
       union all
-      select user_id,'aws',hourly_usd,status,created_at,started_at,stopped_at,expires_at,60
+      select user_id,'aws',hourly_usd,status,created_at,started_at,stopped_at,expires_at,
+        ${minimumSeconds.aws}::int
         from aws_notebook_sessions where org_id=${orgId} ${owner}
       union all
       select user_id,provider,hourly_usd,status,created_at,started_at,stopped_at,expires_at,0
@@ -23,15 +36,20 @@ export async function teamUsage(db: Reader, orgId: string, userId?: string) {
       union all
       select user_id,provider,hourly_usd,status,created_at,started_at,stopped_at,expires_at,0
         from ssh_workstations where org_id=${orgId} ${owner}
+    ), billing as (
+      select *, started_at + make_interval(secs => minimum) as minimum_end from sessions
     ), session_cost as (
       select user_id,provider,
-        case when started_at is null then 0 else hourly_usd*greatest(0, extract(epoch from
-          greatest(coalesce(stopped_at,now()),started_at+make_interval(secs=>minimum))-greatest(started_at,since)))/3600 end as spent,
+        case when started_at is null then 0 else hourly_usd * greatest(0, extract(epoch from
+          greatest(coalesce(stopped_at, now()), minimum_end) - greatest(started_at, since))) / 3600 end as spent,
         case when status in ('pending','provisioning','starting','running','stopping') then
-          hourly_usd * (case when expires_at is not null then greatest(0,extract(epoch from expires_at-
-            case when started_at is null and provider in ('runpod','aws') and minimum > 0 then created_at else now() end))
-          when started_at is null then minimum else 0 end) /3600 else 0 end as reserved
-      from sessions cross join bounds
+          hourly_usd * (case
+            when expires_at is not null then greatest(0, extract(epoch from expires_at -
+              case when minimum = 0 then now()
+                   when started_at is null then created_at
+                   else greatest(now(), minimum_end) end))
+            when started_at is null then minimum else 0 end) / 3600 else 0 end as reserved
+      from billing cross join bounds
     ), all_cost as (
       select * from session_cost
       union all
