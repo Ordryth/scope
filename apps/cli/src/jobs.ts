@@ -100,7 +100,7 @@ export async function logs(id: string, options: { follow?: boolean }) {
     attempt = page.attempt;
     if (!page.caughtUp) continue;
     if (!options.follow || (page.terminal && finalPoll)) {
-      if (!printed) console.error('No CloudWatch output available for this job.');
+      if (!printed) console.error('No worker logs available for this job.');
       return;
     }
     if (!printed && !waiting) {

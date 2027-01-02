@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
+import { promisify } from 'node:util';
 import { deploy } from '../dist/deploy.js';
 import { monthRange } from '../dist/jobs.js';
 
@@ -78,6 +79,8 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
     }
     if (url.pathname === '/v1/jobs')
       return send({ data: [{ id: 'job_test', status: 'running', createdAt: 'today' }] });
+    if (url.pathname === '/v1/jobs/job_quiet/logs')
+      return send({ messages: [], attempt: 0, caughtUp: true, terminal: true });
     if (url.pathname.endsWith('/logs')) {
       if (!url.searchParams.has('token'))
         return send({
@@ -222,6 +225,9 @@ test('manifest, credential binding, deploy upsert, paginated resolution and job 
   assert.match(await cli(['jobs', 'get', 'job_test']), /0.01/);
   await cli(['jobs', 'cancel', 'job_test']);
   assert.equal(await cli(['logs', 'job_test', '--follow']), 'first\nfirst\n');
+  const quiet = await promisify(execFile)(process.execPath, [entry, 'logs', 'job_quiet'], { cwd: dir, env });
+  assert.equal(quiet.stdout, '');
+  assert.equal(quiet.stderr, 'No worker logs available for this job.\n');
   await cli(['usage', '--month', '2024-02']);
   assert.ok(requests.includes('GET /v1/usage?start=2024-02-01&end=2024-02-29'));
   await cli(['pricing']);
