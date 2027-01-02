@@ -4,7 +4,7 @@ import { ServiceQuotasClient } from '@aws-sdk/client-service-quotas';
 import { expect, test, vi } from 'vitest';
 import { awsNotebooks } from '../dist/services/aws-notebooks.js';
 
-test('AWS GPU catalog follows continuation pages and reports zero quota separately', async () => {
+test('the AWS catalog follows continuation pages and reports zero quota separately', async () => {
   const type = 'g5.xlarge';
   const ec2 = vi.spyOn(EC2Client.prototype, 'send').mockImplementation(async command => {
     if (command instanceof DescribeInstanceTypesCommand) {
@@ -31,6 +31,12 @@ test('AWS GPU catalog follows continuation pages and reports zero quota separate
       unavailable: 'Requires 4 vCPUs. Regional quota is 0.' }], quotas: { g: 0, p: 0 }, emptyReason: null });
     pricing.mockResolvedValue({ PriceList: [] });
     expect(await awsNotebooks.catalog(connection)).toMatchObject({ gpus: [], emptyReason: 'missing-prices' });
+    quotas.mockRejectedValue(Object.assign(new Error('private AWS detail'), { name: 'AccessDeniedException' }));
+    const report = await awsNotebooks.preflight(connection);
+    expect(report).toMatchObject({ checks: { instanceTypes: 'ok', zoneOfferings: 'ok', quotas: 'denied', pricing: 'empty' },
+      quotas: null, candidates: [{ id: type, listedInZone: true, hourlyUsd: null, regionalQuota: null }] });
+    expect(JSON.stringify(report)).not.toContain('private AWS detail');
+    await expect(awsNotebooks.catalog(connection)).rejects.toThrow('private AWS detail');
   } finally {
     ec2.mockRestore();
     pricing.mockRestore();

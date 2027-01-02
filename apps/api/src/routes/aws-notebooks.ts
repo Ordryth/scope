@@ -149,6 +149,16 @@ export function registerAwsNotebooks(app: FastifyInstance, db: Database, service
     return aws(() => service.catalog(c), 'AWS could not return GPU prices or quotas. Check the role permissions and retry.');
   });
 
+  app.get('/aws-notebooks/preflight', { config: { rateLimit: { max: 15 } } }, async (request, reply) => {
+    const user = await owner(request);
+    const c = await getConnection(user.orgId);
+    reply.header('Cache-Control', 'private, no-store');
+    if (!c) return { enabled: !!notebookOperator(), connection: null, report: null };
+    const { account, region, availabilityZone } = c;
+    return { enabled: !!notebookOperator(), connection: { account, region, availabilityZone, accessModes: awsAccessModes(c) },
+      report: await service.preflight(c) };
+  });
+
   app.get('/aws-notebooks/sessions', async request => {
     const user = await owner(request);
     const rows = await db.select().from(sessions).where(eq(sessions.userId, user.id))

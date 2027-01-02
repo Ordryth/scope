@@ -41,6 +41,10 @@ test.skipIf(!process.env.DATABASE_URL)('connect AWS, enforce quota and workspace
       gpus: [{ id: 'g5.xlarge', name: 'NVIDIA A10G', hourlyUsd: 1.006, available: quota >= 4 }],
       quotas: { g: quota, p: 0 },
     })),
+    preflight: vi.fn(async () => ({
+      checks: { instanceTypes: 'ok', zoneOfferings: 'ok', quotas: 'ok', pricing: 'ok' },
+      quotas: { g: quota, p: 0 }, candidates: [],
+    })),
     launch: vi.fn(async () => instance.id),
     observe: vi.fn(async () => ({ ...instance, state })),
     inventory: vi.fn(async () => resources),
@@ -79,6 +83,13 @@ test.skipIf(!process.env.DATABASE_URL)('connect AWS, enforce quota and workspace
     expect((await call('GET', '/gpus', other)).json().gpus).toEqual([]);
     const verified = (await call('POST', '/verify', owner, { region, account })).json();
     expect(verified.quotas).toEqual({ g: 0, p: 0 });
+    const preflight = await call('GET', '/preflight', owner);
+    expect(preflight.headers['cache-control']).toBe('private, no-store');
+    expect(preflight.json()).toMatchObject({ connection: { account, region, availabilityZone: region + 'a', accessModes: ['jupyter'] },
+      report: { quotas: { g: 0, p: 0 } } });
+    expect((await call('GET', '/preflight', other)).json()).toMatchObject({ connection: null, report: null });
+    expect(service.preflight).toHaveBeenCalledTimes(1);
+    expect(service.launch).not.toHaveBeenCalled();
     expect((await call('GET', '/gpus', owner)).json().gpus[0].available).toBe(false);
     const start = () => call('POST', '/sessions', owner, { gpuId: 'g5.xlarge', maxHourlyUsd: 1.006 });
     expect((await start()).statusCode).toBe(409);

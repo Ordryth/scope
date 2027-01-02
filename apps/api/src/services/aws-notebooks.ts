@@ -129,43 +129,77 @@ async function collectPages<T>(pages: AsyncIterable<T>) {
   return result;
 }
 
-async function catalog(c: NotebookConnection, instance?: NotebookInstance) {
+async function inspectCatalog(c: NotebookConnection, instance?: NotebookInstance) {
   const ec2 = new EC2Client(options(c));
   const types = instance ? [instance] : [...instanceTypes];
   try {
     const filters = [{ Name: 'instance-type', Values: types }];
     const pagination = { client: ec2, stopOnSameToken: true };
-    const [specPages, offeringPages, quotas, rates] = await Promise.all([
+    const [specPages, offeringPages, quotas, rates] = await Promise.allSettled([
       collectPages(paginateDescribeInstanceTypes(pagination, { Filters: filters })),
       collectPages(paginateDescribeInstanceTypeOfferings(pagination, { LocationType: 'availability-zone',
         Filters: [{ Name: 'location', Values: [c.availabilityZone] }, ...filters] })),
       vcpuQuotas(c),
       prices(c.region, types),
     ]);
-    const offered = new Set(offeringPages.flatMap(page => (page.InstanceTypeOfferings ?? []).map(item => item.InstanceType)));
-    const specs = specPages.flatMap(page => page.InstanceTypes ?? [])
-      .filter(spec => spec.InstanceType && spec.GpuInfo?.Gpus?.[0]?.Name && spec.VCpuInfo?.DefaultVCpus);
-    const gpus = specs.flatMap(spec => {
+    const offered = offeringPages.status === 'fulfilled'
+      ? new Set(offeringPages.value.flatMap(page => (page.InstanceTypeOfferings ?? []).map(item => item.InstanceType))) : null;
+    const quota = quotas.status === 'fulfilled' ? quotas.value : null;
+    const pricesByType = rates.status === 'fulfilled' ? rates.value : null;
+    const specs = specPages.status === 'fulfilled' ? specPages.value.flatMap(page => page.InstanceTypes ?? []) : [];
+    const candidates = specs.flatMap(spec => {
       const id = spec.InstanceType, gpu = spec.GpuInfo?.Gpus?.[0], vcpus = spec.VCpuInfo?.DefaultVCpus;
       if (!id || !gpu?.Name || !vcpus) return [];
-      const hourlyUsd = rates.get(id);
-      if (hourlyUsd === undefined) return [];
-      const quota = id.startsWith('p') ? quotas.p : quotas.g;
-      const unavailable = !offered.has(id) ? 'Unavailable in the stack Availability Zone' :
-        quota < vcpus ? `Requires ${vcpus} vCPUs. Regional quota is ${quota}.` : null;
       return [{
         id, name: 'NVIDIA ' + gpu.Name + ((gpu.Count ?? 1) > 1 ? ' × ' + gpu.Count : ''),
         vramGb: Math.round((spec.GpuInfo?.TotalGpuMemoryInMiB ?? 0) / 1024),
         cards: gpu.Count ?? 1, vcpus,
-        region: c.region, hourlyUsd, pricePerSecond: hourlyUsd / 3600,
-        available: !unavailable, unavailable,
+        hourlyUsd: pricesByType?.get(id) ?? null,
+        listedInZone: offered?.has(id) ?? null,
+        regionalQuota: quota?.[id.startsWith('p') ? 'p' : 'g'] ?? null,
       }];
-    }).sort((a, b) => a.hourlyUsd - b.hourlyUsd);
-    const emptyReason = gpus.length ? null : specs.length ? 'missing-prices' : 'missing-instance-types';
-    return { gpus, quotas, emptyReason };
+    });
+    return { specPages, offeringPages, quotas, rates, offered, quota, candidates };
   } finally {
     ec2.destroy();
   }
+}
+
+const authorizationErrors = new Set(['AccessDenied', 'AccessDeniedException', 'UnauthorizedOperation', 'UnrecognizedClientException']);
+function readStatus(result: PromiseSettledResult<unknown>, found = true) {
+  if (result.status === 'fulfilled') return found ? 'ok' : 'empty';
+  return result.reason instanceof Error && authorizationErrors.has(result.reason.name) ? 'denied' : 'failed';
+}
+
+async function preflight(c: NotebookConnection) {
+  const { specPages, offeringPages, quotas, rates, offered, quota, candidates } = await inspectCatalog(c);
+  return {
+    checks: {
+      instanceTypes: readStatus(specPages, candidates.length > 0),
+      zoneOfferings: readStatus(offeringPages, !!offered?.size),
+      quotas: readStatus(quotas),
+      pricing: readStatus(rates, rates.status === 'fulfilled' && rates.value.size > 0),
+    },
+    quotas: quota,
+    candidates,
+  };
+}
+
+async function catalog(c: NotebookConnection, instance?: NotebookInstance) {
+  const { specPages, offeringPages, quotas, rates, candidates } = await inspectCatalog(c, instance);
+  for (const result of [specPages, offeringPages]) {
+    if (result.status === 'rejected') throw result.reason;
+  }
+  if (quotas.status === 'rejected') throw quotas.reason;
+  if (rates.status === 'rejected') throw rates.reason;
+  const gpus = candidates.flatMap(({ hourlyUsd, listedInZone, regionalQuota, ...gpu }) => {
+    if (hourlyUsd === null || regionalQuota === null) return [];
+    const unavailable = !listedInZone ? 'Unavailable in the stack Availability Zone' :
+      regionalQuota < gpu.vcpus ? `Requires ${gpu.vcpus} vCPUs. Regional quota is ${regionalQuota}.` : null;
+    return [{ ...gpu, region: c.region, hourlyUsd, pricePerSecond: hourlyUsd / 3600, available: !unavailable, unavailable }];
+  }).sort((a, b) => a.hourlyUsd - b.hourlyUsd);
+  const emptyReason = gpus.length ? null : candidates.length ? 'missing-prices' : 'missing-instance-types';
+  return { gpus, quotas: quotas.value, emptyReason };
 }
 
 const deadlineTag = (expiresAt: Date) => ({ Key: 'scope-expiry', Value: String(Math.floor(expiresAt.getTime() / 1000)) });
@@ -282,4 +316,4 @@ async function inventory(c: NotebookConnection) {
   }
 }
 
-export const awsNotebooks = { verify, catalog, launch, observe, terminate, extendDeadline, inventory };
+export const awsNotebooks = { verify, catalog, preflight, launch, observe, terminate, extendDeadline, inventory };

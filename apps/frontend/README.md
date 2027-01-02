@@ -77,7 +77,7 @@ Open a deployment, choose **Run job**, and expand **Scheduling, budget and webho
 | Directory | Contents |
 | --- | --- |
 | `src/pages/` | Next.js routes and page entry points |
-| `src/features/` | Marketplace, workload management, usage, cloud connections and CLI setup |
+| `src/features/` | Public catalog, connected marketplace, GPU sessions, workspace settings, and other workflows |
 | `src/components/` | Dashboard shell, navigation and shared interface components |
 | `src/lib/` | API client, shared data types, branding and URL helpers |
 | `src/server/` | Server-only access to the public GPU catalog |
