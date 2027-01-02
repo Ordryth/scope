@@ -2,23 +2,32 @@
 
 # SCOPE
 
-SCOPE runs containerized GPU jobs in your own cloud account. Bring a container image, choose a GPU, and submit a job from the dashboard, CLI, or REST API. SCOPE tracks the run, makes its output downloadable, and records GPU time and cost.
+SCOPE is an open-source dashboard, CLI, and API for running GPU workloads in your own cloud account. Compare GPU prices, start an interactive GPU session, or submit a container job and download its results.
 
-**SCOPE is free to use.** You can sign in and run jobs without adding credits or a payment method. Local Docker runs have zero cloud cost. For cloud jobs, your provider bills your account directly. The dashboard and CLI show estimated compute costs at the provider rate.
+**SCOPE is free to use.** A local Docker smoke job runs on your CPU and incurs no cloud charges. For cloud workloads, the provider bills your connected account. SCOPE estimates compute cost. Storage, public IPs, and data transfer can add charges.
 
-[GPU marketplace](https://scope.imagica.co.in/gpus) · [Open the dashboard](https://scope.imagica.co.in/) · [Documentation](docs/README.md) · [CLI releases](https://github.com/Ordryth/scope/releases) · [Contributing](CONTRIBUTING.md)
+[GPU marketplace](https://scope.imagica.co.in/gpus) · [Hosted demo](https://scope.imagica.co.in/) · [Documentation](docs/README.md) · [CLI releases](https://github.com/Ordryth/scope/releases) · [Contributing](CONTRIBUTING.md)
 
-## Start developing
+## Quick start
 
-The dashboard and backend share one pnpm workspace. The local stack runs GPU workloads on a CPU with Docker, PostgreSQL, and Redis. Follow the [first-run guide](docs/local-development.md) to install dependencies, migrate the database, and create a development key.
+Install Git, Node.js 20.19 or newer, pnpm 8.15.9, and Docker with Linux containers and Compose v2.20 or newer. Clone the repository and install its pinned dependencies.
 
-From the repository root, start the frontend, API, and worker together:
+~~~sh
+git clone https://github.com/Ordryth/scope.git
+cd scope
+pnpm install --frozen-lockfile
+~~~
 
-```sh
+In the new checkout, copy `.env.example` to `.env`. Use `cp .env.example .env` on macOS or Linux, or `Copy-Item .env.example .env` in PowerShell. Then run these commands from the repository root.
+
+~~~sh
+docker compose up -d --wait
+pnpm db:migrate
+pnpm db:seed
 pnpm dev
-```
+~~~
 
-Open the [local dashboard](http://127.0.0.1:5173) to browse GPUs. Use the seeded development key for the local CLI or API walkthrough. The hosted dashboard uses email sign-in. Check the [API readiness endpoint](http://127.0.0.1:3000/ready) for database and queue connectivity. If the API is already running, use `pnpm dev:dashboard` to start the frontend.
+Open the local dashboard to browse GPUs. The readiness endpoint checks database and queue connectivity. Generate a development API key to submit a local CPU job, or enable local password sign-in to try the workspace dashboard. [Local dashboard](http://127.0.0.1:5173) · [API readiness](http://127.0.0.1:3000/ready) · [Local job walkthrough](docs/local-development.md) · [Local sign-in](docs/local-development.md#run-a-runpod-gpu-session)
 
 ## Repository layout
 
@@ -68,16 +77,23 @@ flowchart LR
 
 The API checks workspace permissions, image approval and spending limits before accepting a job. Each paired runner keeps its cloud credentials and provider resource IDs locally. The runner reconciles the cloud resource and reports the result so SCOPE can record usage and return a signed download link.
 
-| Connection | GPU job executor | Browser GPU desktop | Live GPU job evidence |
+| Provider | GPU jobs | Interactive GPU sessions | Live verification |
 | --- | --- | --- | --- |
-| AWS | AWS Batch | Configured Batch pool | A10G job verified |
-| Google Cloud | Google Cloud Batch | Configured GPU boot image | Account test pending |
-| Azure | Azure Batch | Configured GPU pool | Account test pending |
-| CoreWeave | Kubernetes Job | Desktop namespace and network policy | Account test pending |
-| Lambda | Dedicated cloud instance | Configured GPU VM image | Account test pending |
-| RunPod | Secure Cloud Pod | Batch jobs only | Account test pending |
+| AWS | AWS Batch with a customer IAM role | Direct EC2 session via Session Manager, or a configured Batch desktop pool | A10G Batch job verified. Direct EC2 sessions are experimental. |
+| Google Cloud | Google Cloud Batch via a paired runner | Optional SSH workstation or configured desktop | Experimental. Account test pending. |
+| Azure | Azure Batch via a paired runner | Optional SSH workstation or configured desktop | Experimental. Account test pending. |
+| CoreWeave | Kubernetes Job via a paired runner | Configured desktop namespace and network policy | Experimental. Account test pending. |
+| Lambda | Dedicated instance via a paired runner | Optional SSH workstation or configured desktop | Experimental. Account test pending. |
+| RunPod | Secure Cloud Pod via a paired runner | Direct Secure Cloud session with JupyterLab, desktop, or SSH where available | Experimental. Account test pending. |
+| Vast.ai | Price comparison | — | Experimental. Account test pending. |
 
-The API integration suite exercises pairing, estimates, submission, usage and output links for all five paired runners using local fixtures. To verify capacity, CUDA access, output and teardown in a real account, follow the [provider runner guide](deploy/provider-runner/RUNNER.md). Interactive sessions also require the [desktop setup](deploy/desktop/README.md).
+The API integration suite exercises pairing, estimates, submission, usage and output links for all five paired runners using local fixtures. To verify capacity, CUDA access, output and teardown in a real account, follow the [provider runner guide](deploy/provider-runner/RUNNER.md). Paired browser desktops require additional configuration. [Desktop setup](deploy/desktop/README.md)
+
+## Cost and security
+
+- Set the maximum runtime before starting an AWS or RunPod session. Keep the SCOPE API running for automatic stop. Save your files before stopping and verify termination in your provider console if the status is unconfirmed.
+- Expose shared installations over HTTPS and keep the database, Redis, credentials, and runner pairing files private. Use a dedicated cloud account or project for initial testing. [Self-hosting guide](docs/self-hosting.md)
+- Review the current security limitations before opening a deployment to unfamiliar users or connecting an account that can incur costs. [Threat model](docs/threat-model.md) · [Private security reporting](SECURITY.md)
 
 ## Guides
 
@@ -86,6 +102,7 @@ The API integration suite exercises pairing, estimates, submission, usage and ou
 - **Develop a workload** — [CLI commands](apps/cli/README.md) and [local API, worker, and usage reference](docs/local-runtime.md)
 - **Choose capacity** — [GPU marketplace and routing](deploy/marketplace/README.md) and [spot execution and checkpointing](deploy/marketplace/spot.md)
 - **Operate SCOPE** — [AWS Batch infrastructure](deploy/terraform/README.md) and [self-hosted dashboard and API](deploy/hosted/README.md)
+- **Verify a release** — [Live AWS and RunPod test](docs/live-test.md) and [changelog](CHANGELOG.md)
 
 ## License and community
 

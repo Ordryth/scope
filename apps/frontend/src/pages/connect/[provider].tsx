@@ -16,7 +16,7 @@ const setups = {
   },
   gcp: {
     name: 'Google Cloud',
-    help: 'Enable Compute Engine and grant the service account Compute Viewer on the project. Upload its service account JSON key.',
+    help: 'Compare Compute Engine GPU prices and check regional quota.',
     fields: [
       { name: 'projectId', label: 'Project ID', hint: 'Uses the project in the key by default', optional: true },
       { name: 'region', label: 'Compute region', hint: 'us-central1', optional: true },
@@ -65,7 +65,7 @@ function isProvider(value: unknown): value is Provider {
 function ProviderForm({ provider }: { provider: Provider }) {
   const setup: Setup = setups[provider];
   const path = '/provider-connections';
-  const result = useApi<{ connections: Connection[] }>(path);
+  const result = useApi<{ connections: Connection[]; pricingEnabled?: boolean }>(path);
   const connection = result.data?.connections.find(row => row.provider === provider);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -131,6 +131,11 @@ function ProviderForm({ provider }: { provider: Provider }) {
       <div><h1>Connect {setup.name}</h1><p>{setup.help}</p></div>
       <Link className="button" href="/connect">All providers</Link>
     </div>
+    {provider === 'gcp' && <section className={`panel ${styles.setup}`}>
+      <h2>Launch Google Cloud GPUs</h2>
+      <p>Pair a runner on a VM with an attached Google Cloud service account. Google Cloud supplies credentials automatically.</p>
+      <Link className="button primary" href="/settings/cloud-connections?provider=gcp">Set up Google Cloud runner</Link>
+    </section>}
     {result.isError && <p className="error" role="alert">{result.error.message}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {connection && <p className="notice">Verified access to {connection.account}{connection.region && ' in ' + connection.region}.</p>}
@@ -139,6 +144,10 @@ function ProviderForm({ provider }: { provider: Provider }) {
       : 'Connection verified. This account returned no priced GPU offers.'}</p>}
     <section className={`panel ${styles.setup}`}>
       <p>Credential connections provide price comparison. Existing provider runners handle GPU launches.</p>
+      {result.isPending && <p role="status">Checking whether price comparison is enabled…</p>}
+      {result.data?.pricingEnabled === false && <p role="status">This SCOPE installation has not configured encryption for provider credentials. Price comparison connections are unavailable.</p>}
+      {result.isSuccess && result.data.pricingEnabled !== false && <>
+      {provider === 'gcp' && <p>Enable Compute Engine and grant the service account Compute Viewer on the project.</p>}
       <p><a className="link" href={setup.guideUrl} target="_blank" rel="noreferrer">{setup.guideLabel}</a></p>
       <form className={styles.form} onSubmit={connect} autoComplete="off">
         {provider === 'gcp' && <label>Service account JSON<input type="file" name="serviceAccount" accept=".json,application/json" required /></label>}
@@ -152,6 +161,9 @@ function ProviderForm({ provider }: { provider: Provider }) {
           <Link className="button" href="/marketplace">Compare GPU prices</Link>
         </div>
       </form>
+      </>}
+      {connection && result.data?.pricingEnabled === false &&
+        <button type="button" disabled={pending} onClick={() => void disconnect()}>Disconnect</button>}
     </section>
   </>;
 }

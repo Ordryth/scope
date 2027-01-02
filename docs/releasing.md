@@ -11,6 +11,8 @@ The repository's [Apache license](../LICENSE) and [NOTICE](../NOTICE) travel wit
 
 ## Publish a CLI update
 
+Before publishing, run the README quick start from a fresh checkout. Run lint, typecheck, tests, the build, and migrations on an empty database. Review dependency and secret scans and document any outstanding high-severity findings. Keep provider status labels and evidence current. [Quick start](../README.md#quick-start) · [Changelog](../CHANGELOG.md) · [Threat model](threat-model.md)
+
 1. Set the next version in `apps/cli/package.json`. If the current version is available on the hosted site, preserve the exact published tarball in `apps/frontend/public/downloads/`. Add that version to the exceptions in the frontend `.gitignore` and `Dockerfile.dockerignore`. Existing installers can have the old file's integrity value in a lockfile.
 2. From the repository root run `pnpm install --frozen-lockfile`, then `pnpm --filter @scope/dashboard build`. The build writes `scope-cli-<version>.tgz` into the downloads directory. In a disposable directory, install the generated tarball and run `scope --version`.
 3. The root `pnpm build` includes the downloadable runner and AWS stack. If you built individual packages, run `pnpm package:runner` from the repository root to generate the archive. Run `node scripts/check-distributions.mjs` to check the source, CLI, and dashboard distribution notices.

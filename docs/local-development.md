@@ -118,6 +118,8 @@ To prefill CloudFormation, publish [the connection template](../apps/frontend/pu
 
 Open [Connect AWS](http://127.0.0.1:5173/connect/aws), select a region, and prepare the stack. Review the IAM resources in CloudFormation and create the stack. After `CREATE_COMPLETE`, enter the 12-digit account ID in SCOPE and verify the connection. The session dashboard lists AWS and Runpod offers together by hourly rate. AWS availability reflects the stack's Availability Zone and account quota. EC2 confirms capacity and remaining quota at launch.
 
+On **Start GPU**, the AWS launch check shows the billed account, Availability Zone, EC2 read access, public pricing, quota limits and supported access methods. It also works when the connected catalog is empty. If an offer is blocked, choose an eligible alternative to review its account and estimate before starting. The check reads AWS metadata without creating an instance.
+
 The stack uses an AWS Deep Learning AMI with NVIDIA drivers, an encrypted root volume, and outbound connectivity for bootstrap and Session Manager. On your computer, use the AWS CLI with credentials for the connected account and the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html). A user needs `ssm:StartSession` for the instance and the port forwarding document. Start the GPU, copy the Jupyter tunnel command from SCOPE, and open JupyterLab after bootstrap completes. Use **Stop GPU** to terminate the instance and delete the root volume. The estimate covers EC2 compute. AWS may also bill for storage, public IPv4, and data transfer.
 
 ## Compare GPUs from connected accounts

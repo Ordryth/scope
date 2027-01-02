@@ -73,6 +73,7 @@ function PairedSteps({ provider, windows }: { provider: PairedProvider; windows:
     </section>
     <section id="pairing">
       <h2>Pair your {guides[provider].name} runner</h2>
+      {provider === 'gcp' && <p>On a Compute Engine runner VM, attach the dedicated runner service account with the Cloud Platform scope. The runner uses Application Default Credentials. Enable the IAM Service Account Credentials API and grant the runner account permission to sign blobs as itself for Cloud Storage URLs.</p>}
       <ol>
         <li>Open <Link className="link" href="/settings/cloud-connections">Cloud connections</Link> as a workspace admin, choose {guides[provider].name}, enter a name and the compute region, and select <strong>Add connection</strong>.</li>
         <li>Download <code>pairing.json</code>, <code>runner.json</code> and the runner archive. Extract the archive and put both JSON files beside its package.json on the runner host. Keep the pairing file private.</li>

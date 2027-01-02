@@ -1,1 +1,1 @@
-export { Pricing as default } from '../features/marketplace';
+export { Pricing as default } from '../features/public-marketplace';

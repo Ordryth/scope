@@ -18,4 +18,4 @@ Use this map to find the browser workflow for a SCOPE API feature. API paths in 
 
 Runners poll for work and report results through `/v1/runners/:id/poll` and `/v1/runners/:id/jobs/:jobId`. AWS completion callbacks use `/v1/jobs/:id/batch-completion`. Their effects appear in job state, output, and usage. Operators can check API liveness and dependency readiness directly at `/health` and `/ready`.
 
-Checkpoint creation, retries, queue reconciliation, webhook delivery, usage recording, and infrastructure provisioning run outside the browser. The infrastructure guides cover provisioning. [Deployment documentation](README.md)
+Checkpoint creation, retries, queue reconciliation, webhook delivery, usage recording, and infrastructure provisioning run outside the browser. The infrastructure guides cover provisioning. [Deployment documentation](../deploy/README.md)

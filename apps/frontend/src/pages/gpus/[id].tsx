@@ -1,7 +1,7 @@
 import type { GetServerSideProps } from 'next';
 import { readGpuDetail } from '../../server/public-catalog';
 
-export { Market as default } from '../../features/marketplace';
+export { PublicMarketplace as default } from '../../features/public-marketplace';
 
 export const getServerSideProps: GetServerSideProps = async ({ params, res }) => {
   try {
