@@ -204,7 +204,7 @@ jobs
   });
 cli
   .command('logs <job_id>')
-  .description('Print CloudWatch log events')
+  .description('Print worker logs')
   .option('--follow', 'Follow until the job finishes')
   .action(logs);
 cli

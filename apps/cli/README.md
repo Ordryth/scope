@@ -73,7 +73,7 @@ For Google Cloud, Azure, CoreWeave or Lambda, use `--repository` with an image p
 | `scope run <deployment> [--input <json> / --file <path>] [--cheapest / --spot] [--wait]` | Submit once and print the job ID. Waiting prints the terminal result, cost and output location. Ctrl+C stops waiting; cancellation is explicit. |
 | `scope jobs list [--status running]` | Show the 20 most recently submitted matching jobs. |
 | `scope jobs get <id>`, `scope jobs cancel <id>` | Inspect job details or request cancellation. |
-| `scope logs <id> [--follow]` | Read CloudWatch events across attempts or follow until completion. Workload stdout buffering can delay individual lines. |
+| `scope logs <id> [--follow]` | Read worker logs across attempts or follow until completion. Workload stdout buffering can delay individual lines. |
 | `scope estimate <deployment> [--input <json> / --file <path>]` | Preview runtime and cost. |
 | `scope usage [--month 2024-01]`, `scope pricing` | View usage for a UTC calendar month or current GPU rates. |
 | `scope config set <key> <value>`, `scope config get <key>`, `scope config list` | Manage `apiUrl` and `ecrRepository`. |
