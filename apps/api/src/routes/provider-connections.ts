@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { HttpError } from '../market/providers/contract.js';
 import { lockWorkspaceAdmin, requireWorkspaceAdmin } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { directProvider, providerCatalog, providerCredentialContext, providerEncryptionKey, providerInput } from '../services/provider-catalog.js';
+import { directProvider, providerCatalog, providerCredentialContext, providerEncryptionKey, providerInput, providerPricingEnabled } from '../services/provider-catalog.js';
 import { encryptCredential } from '../services/credential-encryption.js';
 import { sessionUser } from './identity.js';
 
@@ -27,7 +27,8 @@ export function registerProviderConnections(app: FastifyInstance, db: Database) 
 
   app.get('/provider-connections', async request => {
     const actor = await admin(request);
-    return { connections: await db.select(selected).from(providerConnections).where(eq(providerConnections.orgId, actor.orgId)) };
+    return { pricingEnabled: providerPricingEnabled(),
+      connections: await db.select(selected).from(providerConnections).where(eq(providerConnections.orgId, actor.orgId)) };
   });
   app.post('/provider-connections/:provider', { config: { rateLimit: { max: 10 } } }, async (request, reply) => {
     const actor = await admin(request);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 
 import { ArrowLeft, ChevronRight, Cloud, Plus } from 'lucide-react';
 import { base, cache, date, labels, request, saveFile } from '../lib/api';
@@ -183,10 +184,14 @@ function Setup({
   );
 }
 export function Connections() {
+  const router = useRouter();
   const q = useConnections(),
-    [provider, setProvider] = useState<Provider | null>(null),
+    [selectedProvider, setProvider] = useState<Provider | null>(),
     [removing, setRemoving] = useState<Connection | null>(null),
     [message, setMessage] = useState('');
+  const googleCloudShortcut = router.query.provider === 'gcp' &&
+    (q.data?.supportedProviders ?? providerNames).includes('gcp');
+  const provider = selectedProvider === undefined ? (googleCloudShortcut ? 'gcp' : null) : selectedProvider;
   const action = useMutation({
     mutationFn: async ({ c, remove }: { c: Connection; remove: boolean }) => {
       const path = connectionsPath + '/' + encodeURIComponent(c.id);

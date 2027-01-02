@@ -6,4 +6,6 @@ Include the affected component, commit or CLI version, the expected behavior, wh
 
 Maintainers use the private thread to acknowledge the report, ask follow-up questions, and coordinate a fix and disclosure. Fixes target the current `main` branch. Hosted fixes are rolled out separately. Check [published security advisories](https://github.com/Ordryth/scope/security/advisories) for affected versions and updates.
 
+Read about deployment controls and remaining security gaps in the [threat model](docs/threat-model.md) and [self-hosting guide](docs/self-hosting.md).
+
 For a functional bug with no security impact, use the [public bug form](https://github.com/Ordryth/scope/issues/new?template=bug.yml).

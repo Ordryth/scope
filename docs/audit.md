@@ -1,5 +1,7 @@
 # SCOPE self-hosting audit
 
+This is the Phase 0 record from before native session cost safety was implemented. See the current controls and open risks in the [threat model](threat-model.md).
+
 Phase 0 covers the working tree based on `7f1ecee` on branch `audit/self-hosting`. The review covers the dashboard, REST API, database, local worker, AWS and RunPod session paths, paired runners, and MCP. Runtime checks use disposable PostgreSQL and Redis and mocked providers. The audit stops at proposed changes for approval.
 
 ## Critical and high findings

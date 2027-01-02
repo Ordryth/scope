@@ -10,9 +10,14 @@ import { lambdaApi, lambdaPrices, type Offer } from '../market/feeds.js';
 import { HttpError, request } from '../market/providers/contract.js';
 
 export const directProvider = z.enum(['lambda', 'gcp', 'azure', 'coreweave', 'vast']);
-export function providerEncryptionKey() {
+function configuredKey() {
   const key = process.env.SCOPE_PROVIDER_ENCRYPTION_KEY ?? process.env.SCOPE_RUNPOD_ENCRYPTION_KEY;
-  if (!key || !/^[a-f0-9]{64}$/i.test(key))
+  return key && /^[a-f0-9]{64}$/i.test(key) ? key : null;
+}
+export const providerPricingEnabled = () => configuredKey() !== null;
+export function providerEncryptionKey() {
+  const key = configuredKey();
+  if (!key)
     throw new ApiError('SERVICE_UNAVAILABLE', 'Provider connections require a configured encryption key.');
   return Buffer.from(key, 'hex');
 }

@@ -22,9 +22,14 @@ try:
         "args": [],
     })
     assert result == ["#aws", "#gcp", "#azure", "#coreweave", "#lambda", "#runpod"], result
-    link = driver("POST", path + "/element", {"using": "css selector", "value": "a[href='#gcp']"})
+    guide_link = "nav[aria-label='Provider setup guides'] a[href='#gcp']"
+    link = driver("POST", path + "/element", {"using": "css selector", "value": guide_link})
     driver("POST", path + "/element/" + next(iter(link.values())) + "/click", {})
-    assert driver("GET", path + "/url").endswith("#gcp")
+    # Safari can acknowledge the click before the hash change and the guide render.
+    driver("POST", path + "/timeouts", {"implicit": 10000})
+    driver("POST", path + "/element", {"using": "css selector", "value": guide_link + "[aria-current='location']"})
+    fragment = driver("POST", path + "/execute/sync", {"script": "return window.location.hash", "args": []})
+    assert fragment == "#gcp", f"Expected the Google Cloud guide, got URL fragment {fragment!r}"
     print("Provider guide navigation passed in Safari", session["capabilities"]["browserVersion"])
 finally:
     driver("DELETE", path)

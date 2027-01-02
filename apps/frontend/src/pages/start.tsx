@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { useMutation } from '@tanstack/react-query';
 import { BookOpen, Monitor, Terminal } from 'lucide-react';
+import { AwsLaunchCheck, awsLaunchIssue, type AwsPreflight } from '../features/aws-launch-check';
 import { cache, request, useApi, type Identity } from '../lib/api';
 import { preferences } from '../lib/browser-storage';
 import { providerLabels, type MarketplaceProvider } from '../lib/providers';
@@ -21,6 +23,12 @@ type LaunchOffer = {
   accessModes?: AccessMode[];
   diskGb?: number;
 };
+type LaunchCatalog = {
+  groups: { options: LaunchOffer[] }[];
+  connectedProviders?: MarketplaceProvider[];
+  connections?: { id: string; name: string; issue: string | null }[];
+};
+const catalogPath = '/marketplace?sort=price';
 const methods = {
   desktop: { Icon: Monitor, summary: 'Use a Linux desktop in your browser.' },
   ssh: { Icon: Terminal, summary: 'Connect from a local terminal or VS Code.' },
@@ -39,7 +47,15 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
   const slot = workstationKeySlot(me);
   useEffect(() => { if (slot) setPublicKey(preferences.getItem(slot) ?? ''); }, [slot]);
   const [error, setError] = useState('');
-  const market = useApi<{ groups: { options: LaunchOffer[] }[] }>('/marketplace?sort=price', 300_000);
+  const [showAwsCheck, setShowAwsCheck] = useState(false);
+  const market = useApi<LaunchCatalog>(catalogPath, 300_000);
+  const refresh = useMutation({
+    mutationFn: () => request<LaunchCatalog>(catalogPath + '&refresh=true'),
+    onSuccess: async value => {
+      await cache.cancelQueries({ queryKey: [catalogPath] });
+      cache.setQueryData([catalogPath], value);
+    },
+  });
   const offers = (market.data?.groups ?? []).flatMap(group => group.options)
     .filter(offer => !offer.stale && offer.launch && offer.accessModes?.length);
   const { gpu, provider } = router.query;
@@ -47,10 +63,24 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
     typeof gpu === 'string' ? offers.find(offer => offer.instanceType === gpu && offer.provider === provider) : offers[0];
   const modes = (['ssh', 'desktop', 'jupyter'] as const).filter(method => offer?.accessModes?.includes(method));
   const mode = preferredAccess && modes.includes(preferredAccess) ? preferredAccess : modes[0];
+  const canCheckAws = !!me?.user && me.user.role !== 'viewer';
+  const awsSelected = offer?.launch === 'aws';
+  const checkAws = canCheckAws && (awsSelected || showAwsCheck ||
+    (!offer && (provider === 'aws' || market.data?.connectedProviders?.includes('aws'))));
+  const awsCheck = useApi<AwsPreflight>('/aws-notebooks/preflight', undefined, checkAws);
+  const awsIssue = awsSelected && offer && awsCheck.data ? awsLaunchIssue(awsCheck.data, offer, mode) : null;
+  const awsReady = !awsSelected || !!awsCheck.data && !awsCheck.isError && !awsCheck.isFetching && !awsIssue;
+  const alternatives = (awsIssue || !offer && (requested || gpu)) ? offers.filter(row => row.id !== offer?.id).slice(0, 3) : [];
+
+  function choose(id: string) {
+    setSelectedId(id);
+    setPreferredAccess(undefined);
+    setError('');
+  }
 
   async function start(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!offer?.launch || !mode || pending) return;
+    if (!offer?.launch || !mode || pending || !awsReady || refresh.isPending) return;
     setPending(true);
     setError('');
     try {
@@ -84,22 +114,30 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
   return <>
     <div className="page-head">
       <div><h1>Start GPU</h1><p>Choose a GPU and how you want to connect.</p></div>
-      <Link className="button" href="/marketplace">Compare prices</Link>
+      <div className={styles.actions}>
+        <Link className="button" href="/marketplace">Compare prices</Link>
+        {canCheckAws && !checkAws && <button type="button" onClick={() => setShowAwsCheck(true)}>Check AWS</button>}
+        <button type="button" onClick={() => refresh.mutate()} disabled={pending || refresh.isPending || market.isFetching}>
+          {refresh.isPending ? 'Refreshing…' : 'Refresh offers'}
+        </button>
+      </div>
     </div>
     {market.isPending && <p role="status">Loading GPU offers…</p>}
-    {market.isError && <p role="alert" className="error">{market.error.message}{' '}
-      <button onClick={() => void market.refetch()}>Retry</button></p>}
+    {(refresh.error || market.isError) && <p role="alert" className="error">{refresh.error?.message ?? market.error?.message}</p>}
+    {market.data?.connections?.filter(connection => connection.issue).map(connection => (
+      <p key={connection.id} className="notice" role="status">{connection.name}. {connection.issue}</p>
+    ))}
     {market.isSuccess && !offers.length && <div className="notice">
-      No connected accounts have a GPU available for remote access. <Link className="link" href="/connect">Connect providers</Link>
+      No offers are ready for remote access. <Link className="link" href="/runpod">Check GPU sessions</Link>
+      {' · '}<Link className="link" href="/connect">Connect providers</Link>
     </div>}
+    {checkAws && <AwsLaunchCheck data={awsCheck.data} busy={awsCheck.isFetching} error={awsCheck.error?.message}
+      canConnect={me?.user?.role === 'owner' || me?.user?.role === 'admin'}
+      selectedType={awsSelected ? offer?.instanceType : undefined} refresh={() => void awsCheck.refetch()} />}
     {offers.length > 0 && <form onSubmit={start} className={styles.launchForm}>
       <label className={styles.field}>
         GPU offer
-        <select aria-label="GPU offer" disabled={!router.isReady || pending} value={offer?.id ?? ''} onChange={event => {
-          setSelectedId(event.target.value);
-          setPreferredAccess(undefined);
-          setError('');
-        }}>
+        <select aria-label="GPU offer" disabled={!router.isReady || pending} value={offer?.id ?? ''} onChange={event => choose(event.target.value)}>
           {!offer && <option value="" disabled>Choose another GPU</option>}
           {offers.map(offer => <option key={offer.id} value={offer.id}>
             {offer.gpu} · {providerLabels[offer.provider]} · {offer.region} · {offer.connectionName} · ${offer.hourlyUsd.toFixed(3)}/h
@@ -107,6 +145,17 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
         </select>
       </label>
       {!offer && (requested || gpu) && <p className="notice">The selected offer is no longer available.</p>}
+      {awsIssue && <p role="status" className="notice">{awsIssue}</p>}
+      {!!alternatives.length && <section className={`panel ${styles.machine}`} aria-label="Alternative GPU offers">
+        <h2>Alternative GPU offers</h2>
+        <ul className={styles.checkCandidates}>
+          {alternatives.map(row => <li key={row.id}>
+            <button type="button" disabled={pending || refresh.isPending} onClick={() => choose(row.id)}>
+              Choose {row.gpu} · {providerLabels[row.provider]} · {row.region} · {row.connectionName} · ${row.hourlyUsd.toFixed(3)}/h
+            </button>
+          </li>)}
+        </ul>
+      </section>}
       {offer && <fieldset className={styles.methods} disabled={pending}>
         <legend>Access method</legend>
         {modes.map(method => {
@@ -134,6 +183,9 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
       </label>}
       {offer && <section className={`panel ${styles.machine}`}>
         <h2>Machine</h2>
+        {awsSelected && awsCheck.data?.connection?.region === offer.region ?
+          <p>AWS bills account {awsCheck.data.connection.account}.</p> :
+          <p>{providerLabels[offer.provider]} bills the account connected as {offer.connectionName}.</p>}
         {offer.launch === 'runpod' && <p>Ubuntu 22.04, CUDA 12.4, Python 3 and root access.</p>}
         {offer.launch === 'aws' && <p>Ubuntu with NVIDIA drivers and sudo access. Connect through AWS Session Manager.</p>}
         {offer.launch === 'desktop' && <p>Isolated Linux desktop on your paired runner. The session can run for up to one hour.</p>}
@@ -145,7 +197,7 @@ export default function StartGpuPage({ me }: { me?: Identity }) {
       </section>}
       {error && <p role="alert" className="error">{error}</p>}
       <div className={styles.actions}>
-        <button className="primary" type="submit" disabled={!router.isReady || !offer || !mode || pending}>
+        <button className="primary" type="submit" disabled={!router.isReady || !offer || !mode || pending || !awsReady || refresh.isPending}>
           {pending ? 'Starting…' : offer ? 'Start GPU · $' + offer.hourlyUsd.toFixed(3) + '/h' : 'Start GPU'}
         </button>
       </div>
