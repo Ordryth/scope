@@ -35,7 +35,7 @@ export function viewerConfig() {
 export function iceServer(id: string, expires: Date) {
   const { turn, key } = viewerConfig();
   const username = Math.ceil(expires.getTime() / 1000) + ':' + id;
-  return { urls: turn, username, credential: createHmac('sha1', key).update(username).digest('base64') };
+  return { urls: turn, username, credential: createHmac('sha256', key).update(username).digest('base64') };
 }
 export async function inspectConnection(c: Connection) {
   const aws = c.provider === 'aws' ? await executorConfig(c) : undefined;
