@@ -12,7 +12,7 @@ import { decryptRunpod, encryptRunpod, runpod, runpodKeyContext as connectionCon
 import { sessionUser } from './identity.js';
 import { accessMode, localSshTools } from '../services/remote-access.js';
 import { lockWorkspaceAdmin, requireGpuAccess, requireWorkspaceAdmin } from '../middleware/auth.js';
-import { checkMemberBudget } from '../services/team-usage.js';
+import { checkMemberBudget, extensionCostUsd } from '../services/team-usage.js';
 import { checkLaunchReplay, defaultRuntimeMinutes, extensionRequest, launchPending, monthlyStopRequired, nativeIntent, nextDeadline,
   reconciliationDelay, runtimeMinutes, stopPending } from '../services/native-session-safety.js';
 
@@ -349,8 +349,9 @@ export function registerRunpod(app: FastifyInstance, db: Database) {
       if (!s) throw missing();
       if (s.status !== 'running' || s.expiresAt <= new Date()) throw new ApiError('CONFLICT', 'Only a running session can be extended.');
       if (s.expiresAt.getTime() !== Date.parse(expectedExpiresAt)) throw new ApiError('CONFLICT', 'The deadline changed. Refresh before extending again.');
-      await checkMemberBudget(tx, s.orgId, s.userId, Number(s.hourlyUsd) * minutes / 60);
-      const [extended] = await tx.update(sessions).set({ expiresAt: nextDeadline(minutes, s.expiresAt) })
+      const expiresAt = nextDeadline(minutes, s.expiresAt);
+      await checkMemberBudget(tx, s.orgId, s.userId, extensionCostUsd('runpod', s, expiresAt));
+      const [extended] = await tx.update(sessions).set({ expiresAt })
         .where(eq(sessions.id, s.id)).returning();
       return { session: present(extended!) };
     });
